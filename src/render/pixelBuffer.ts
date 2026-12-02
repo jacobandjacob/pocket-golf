@@ -1,7 +1,10 @@
 import { ColorKey, PALETTE_RGB } from './palette';
 
-export const NES_WIDTH = 256;
-export const NES_HEIGHT = 240;
+// Portrait-native 1:2 pixel grid:
+// - 390x844 phone (2x DPR): 384x768 CSS px = exact 4x physical pixels!
+// - 360x640 phone (2x DPR): 288x576 CSS px = exact 3x physical pixels!
+export const NES_WIDTH = 192;
+export const NES_HEIGHT = 384;
 
 export class PixelBuffer {
   readonly width: number;
@@ -79,7 +82,7 @@ export class PixelBuffer {
     let step = 0;
 
     while (true) {
-      if (!dashed || (step % 4) < 2) {
+      if (!dashed || step % 4 < 2) {
         this.setPixel(ix0, iy0, color);
       }
       if (ix0 === ix1 && iy0 === iy1) break;

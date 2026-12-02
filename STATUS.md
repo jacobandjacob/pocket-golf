@@ -1,52 +1,28 @@
-# STATUS.md — NES GOLF (v1)
+# STATUS.md — NES GOLF (v2 Portrait-Native Visual-First Redesign)
 
 > **Compaction Rule:** Every subagent MUST read this file on startup. The coordinator MUST update this file after every phase and critique round.
 
 ## Current Phase
-- **Complete:** Stage B Round 2 **PASS** — All 5 rubric dimensions **5 / 5**, `P0 = 0`, `P1 = 0`, zero regressions. Ready to ship & extend in v2!
+- **Active:** v2 Redesign Round 1 — Upgrading from v1 Game-Boy-cabinet layout to Portrait-Native 50/50 Visual-First Mobile Layout (`192×384` logical canvas: Top 46% Hole Map + Bottom 48% Sunny 7-Frame Golfer Scene + 8% sleek bottom club/utility bar) anchored to `refs/art-style-golfers.png` & `refs/swing-sequence-7frame.png`.
 
-## Locked Decisions
-- **Visual Anchor:** `refs/nes-golf-anchor.png` (1984 NES *Golf*, Hole 2 Tee composition)
-- **Logical Game Resolution:** `256×240` native NES pixel buffer rendered to HTML5 Canvas (`image-rendering: pixelated`, `imageSmoothingEnabled = false`, zero anti-aliasing, zero external game libraries)
-- **Target Platform:** Mobile-first portrait (`390×844` primary, `360×640` compact verified) with upper `256×240` NES game canvas + lower non-occluding 8-bit thumb control deck (`pointerdown`, `≥ 48×48px` targets, `100dvh`, `env(safe-area-inset-*)`, zero scroll/zoom). Desktop keyboard + mouse supported seamlessly.
-- **Locked NES Palette (extracted from `refs/nes-golf-anchor.png`):**
-  - Void Black: `#000000`
-  - Crisp White: `#FEFEFE`
-  - Sky / Water Cyan-Blue: `#0196FF`
-  - HUD Bracket / Meter Blue: `#157FC8`
-  - Deep Meter / Shadow Blue: `#003F6C`
-  - Golfer Pants / Tee Marker Blue: `#0100C0`
-  - Fairway Lime-Olive: `#A5BE00`
-  - Tee / Green / Tree Dark Green: `#3A7900`
-  - Deep Tree / Rough Shadow Green: `#1F4B00`
-  - Bunker Sand Peach-Tan: `#FFC8B4`
-  - Golfer Skin Peach: `#F19371`
-  - Club Head Brown: `#772C03`
-  - Flag / Warning Red: `#E43820`
-  - Meter Active Fill / Sweet Spot Gold-Red: `#F8B800` / `#E43820`
-- **Architecture Seams (Weird-Ready v2):**
-  - `src/data/clubs.ts` — Declarative club table
-  - `src/data/holes.ts` — Declarative course/terrain definitions (3 handcrafted holes in v1)
-  - `src/sim/physics.ts` — Pure fixed-timestep (`60 Hz`) simulation + pluggable `ShotModifier[]` pipeline
-  - `src/render/` — Pure `256×240` pixel framebuffer + custom `8×8` bitmap font + sprite/map renderer
-  - `src/audio/nesAudio.ts` — Zero-asset Web Audio 2A03 synth with `pointerdown` iOS/mobile unlock
+## Design Pivot Log (Key Learning)
+- **v1 Result (`af170d0`):** Scored 5/5 against the v1 spec (`256×240` top canvas + bottom button deck), **but** real phone playtesting revealed half the screen was wasted on oversized buttons and the 5-frame golfer art looked weak without a multi-frame sprite sheet reference.
+- **v2 Target:** Approved 50/50 vertical portrait split (`192×384` canvas = exact `4×` physical px on `390×844` and `3×` on `360×640`), sunny chunky pixel palette, exact 7-frame swing sequence from `refs/swing-sequence-7frame.png`, direct drag-to-aim on the hole, and tap-anywhere-on-scene 3-click swing!
+
+## Locked Decisions (v2)
+- **Visual Anchors:** `refs/art-style-golfers.png`, `refs/swing-sequence-7frame.png`, `refs/nes-golf-anchor.png`
+- **Logical Canvas:** `192×384` portrait native (`384×768` CSS = `4×` physical on `390×844`; `288×576` CSS = `3×` physical on `360×640`)
+- **Canvas Screen Share Invariant:** Game canvas occupies `>= 82%` of total viewport height (controls `< 14%`, zero wasted voids)
+- **Extension Seams Preserved:** `src/sim/physics.ts` (`ShotModifier[]`), `src/data/clubs.ts`, `src/data/holes.ts`, `src/audio/nesAudio.ts`
 
 ## Round-by-Round Critic Scorecard
-| Stage / Round | Layout vs. Anchor | Palette & Crispness | Sprites & Map | Mobile Ergonomics | Gameplay & Hygiene | P0 | P1 | P2 | Verdict |
+| Version / Round | Layout & Space Use | Palette & Crispness | 7-Frame Art & Map | Mobile Touch & UX | Gameplay & Hygiene | P0 | P1 | P2 | Verdict |
 | :--- | :---: | :---: | :---: | :---: | :---: | :-: | :-: | :-: | :--- |
-| **Stage A — R1** | 3 / 5 | 3 / 5 | 2 / 5 | 3 / 5 | *(Stage B)* | 1 | 5 | 5 | **ITERATE** |
-| **Stage A — R2** | 5 / 5 | 5 / 5 | 4 / 5 | 3 / 5 | *(Stage B)* | 0 | 1 | 4 | **ITERATE → Stage B** |
-| **Stage B — R1** | 5 / 5 | 5 / 5 | 5 / 5 | 5 / 5 | 4 / 5 | 0 | 1 | 3 | **ITERATE** |
-| **Stage B — R2** | **5 / 5** | **5 / 5** | **5 / 5** | **5 / 5** | **5 / 5** | **0** | **0** | 2 | **PASS** |
+| *(v1 Archive: B2)* | 5 / 5 | 5 / 5 | 5 / 5 | 5 / 5 | 5 / 5 | 0 | 0 | 2 | v1 PASS (superseded by v2 UX redesign) |
+| *(pending v2 — R1)* | - | - | - | - | - | - | - | - | - |
 
 ## Open P0 / P1 Issues
-- None (`P0 = 0`, `P1 = 0`).
-
-## Final Verification Summary
-- `npm run build` (`tsc --noEmit && vite build`): PASS (`16.38 kB` gzipped JS, `1.23 kB` gzipped CSS, zero runtime dependencies)
-- `npm run capture -- --round=B2`: `0` console/page errors, `0.65ms` avg frame (`~1538 FPS` headroom)
-- Mobile `390×844` & `360×640`: zero overflow, zero canvas occlusion, all 7 buttons `≥ 48×48px`, `maxVerticalDeckGapPx` = `14px` / `8px`
-- Deterministic gameplay assertions: Hole 1 fairway drive (`315.9m → 103.5m`), Hole 2 water hazard (`+1` penalty & drop), Green putt drop (`8.3m → 0m`, `BIRDIE!`)
+- None yet (v2 build in progress).
 
 ## Tabu Log (Tried → Caused → Reverted)
-- *(Empty — record every reverted experiment here so fresh subagents never repeat dead ends.)*
+- **v1 `256×240` landscape canvas + 50% button deck on portrait phone:** Wasted ~45% of phone screen on rarely tapped buttons; superseded by v2 50/50 vertical stacked portrait layout (`192×384` canvas + compact 52px club/utility strip).

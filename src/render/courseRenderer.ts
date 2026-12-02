@@ -8,9 +8,18 @@ import {
   RasterizedHole,
 } from '../data/holes';
 import { BallState } from '../sim/physics';
-import { ALL_FONT_SAMPLE_ROWS, drawText, drawTextCentered } from './font8x8';
 import {
+  ALL_FONT_SAMPLE_ROWS,
+  drawSmallText,
+  drawSmallTextCentered,
+  drawTextCentered,
+} from './font8x8';
+import {
+  CLOUD_LEGEND,
+  CLOUD_SPRITE,
   drawGolfer,
+  HORIZON_TREE_LEGEND,
+  HORIZON_TREE_SPRITE,
   PINE_TREE_LEGEND,
   PINE_TREE_SPRITE,
   SWING_FRAME_NAMES,
@@ -35,11 +44,13 @@ export interface RenderState {
   holeScores: readonly (number | null)[];
   holePars: readonly number[];
   meterPhase: MeterPhase;
-  /** 0..25 tick index where 17-18 is the white sweet spot, 0 is 100% power, 25 is max late slice */
+  /** 0..27 tick index where 19-20 is the white sweet spot, 0 is 100% power, 27 is max late slice */
   meterTick: number;
   lockedPowerTick: number | null;
   lockedAccTick: number | null;
   golferFrame: SwingFrame;
+  /** 0..1 visual arc progress of the launched ball soaring into the sunny bottom-half sky */
+  skyBallProgress: number;
   isPuttingView: boolean;
   bannerText: string | null;
   bannerSubtext: string | null;
@@ -47,14 +58,24 @@ export interface RenderState {
   frameCount: number;
 }
 
-export const METER_TICKS = 26;
-export const METER_SWEET_LEFT = 17;
-export const METER_SWEET_RIGHT = 18;
+export const METER_TICKS = 28;
+export const METER_SWEET_LEFT = 19;
+export const METER_SWEET_RIGHT = 20;
+
+// Layout Y bands for 192x384 portrait canvas
+export const HUD_H = 22;
+export const DIVIDER_Y = 200; // Top hole: y=22..200 (178px), Bottom golfer scene: y=202..384 (182px)
+export const SCENE_Y = 202;
+export const HORIZON_Y = 294;
+
+// Corner aim nudge hitboxes inside top hole panel (logical pixels)
+export const AIM_LEFT_BOX = { x: 4, y: 176, w: 22, h: 20 };
+export const AIM_RIGHT_BOX = { x: 166, y: 176, w: 22, h: 20 };
 
 function windArrowGlyph(wx: number, wy: number, minThreshold = 0.3): string {
   const speed = Math.hypot(wx, wy);
   if (speed < minThreshold) return '·';
-  const ang = (Math.atan2(wy, wx) * 180) / Math.PI; // 0 = east, -90 = north
+  const ang = (Math.atan2(wy, wx) * 180) / Math.PI;
   const octant = Math.round(ang / 45);
   switch (octant) {
     case 0: return '→';
@@ -88,18 +109,28 @@ export function renderFrame(fb: PixelBuffer, state: RenderState): void {
     return;
   }
 
-  // Standard 1984 NES Golf split-screen matching refs/nes-golf-anchor.png!
-  renderHud(fb, state);
-  renderSwingViewport(fb, state);
-  renderMeterBar(fb, state);
-  renderClubLabel(fb, state);
+  // 1. Compact 2-row pixel HUD bar (y=0..22)
+  renderTopHud(fb, state);
 
+  // 2. Top Half (~46%): Full-width Interactive Hole Map or Zoomed Putting Green (y=22..200)
   if (state.isPuttingView) {
     renderPuttingGreenZoom(fb, state);
   } else {
     renderOverheadMap(fb, state);
   }
 
+  // Subtle corner fine-aim chips (◀ / ▶) when ready to aim
+  if (!state.ball.inFlight && state.meterPhase === 'idle') {
+    renderAimCornerChips(fb);
+  }
+
+  // 3. Crisp 2px horizon divider (y=200..202)
+  fb.fillRect(0, DIVIDER_Y, NES_WIDTH, 2, 'NAVY');
+
+  // 4. Bottom Half (~48%): Sunny 7-Frame Golfer Scene + Wide Embedded 3-Click Meter (y=202..384)
+  renderGolferScene(fb, state);
+
+  // 5. Callout banner (Water Hazard, Birdie, Hole Intro, etc.)
   if (state.bannerText) {
     renderBanner(fb, state.bannerText, state.bannerSubtext);
   }
@@ -109,24 +140,9 @@ export function renderFrame(fb: PixelBuffer, state: RenderState): void {
   }
 }
 
-function renderHud(fb: PixelBuffer, state: RenderState): void {
-  // Blue side brackets: x=6..116, y=9..89 (matches anchor)
-  // Left bracket
-  fb.fillRect(6, 11, 3, 76, 'HUD_BLUE');
-  fb.fillRect(8, 9, 3, 3, 'HUD_BLUE');
-  fb.fillRect(8, 86, 3, 3, 'HUD_BLUE');
-  // Right bracket
-  fb.fillRect(114, 11, 3, 76, 'HUD_BLUE');
-  fb.fillRect(112, 9, 3, 3, 'HUD_BLUE');
-  fb.fillRect(112, 86, 3, 3, 'HUD_BLUE');
-
-  // Horizontal blue dividers inside HUD
-  fb.fillRect(11, 45, 101, 2, 'HUD_BLUE');
-  fb.fillRect(11, 61, 101, 2, 'HUD_BLUE');
-
-  // Top info block
-  drawText(fb, 'STROKE PLAY', 18, 9, 'WHITE', 8);
-  drawText(fb, state.hole.def.label, 12, 18, 'WHITE', 8);
+function renderTopHud(fb: PixelBuffer, state: RenderState): void {
+  fb.fillRect(0, 0, NES_WIDTH, HUD_H, 'NAVY');
+  fb.fillRect(0, HUD_H - 1, NES_WIDTH, 1, 'SKY_BLUE');
 
   const remMeters = Math.max(
     1,
@@ -134,137 +150,32 @@ function renderHud(fb: PixelBuffer, state: RenderState): void {
   );
   const displayMeters =
     state.stroke === 0 && !state.ball.inFlight ? state.hole.def.distanceMeters : remMeters;
-  drawText(fb, `${displayMeters}m`, 12, 27, 'WHITE', 8);
-  drawText(fb, `PAR ${state.hole.def.par}`, 12, 36, 'WHITE', 8);
 
-  // Compact wind indicator tucked cleanly in right half of top HUD
+  // Row 1 (y=3): OUT 2 · PAR 4 · 361m
+  drawSmallText(fb, state.hole.def.label, 5, 3, 'WHITE', 6);
+  drawSmallTextCentered(fb, `PAR ${state.hole.def.par}`, 96, 3, 'SKY_BLUE', 6);
+  const distStr = `${displayMeters}m`;
+  drawSmallText(fb, distStr, NES_WIDTH - 5 - distStr.length * 6, 3, 'GOLD', 6);
+
+  // Row 2 (y=12): SHOT 1 · ±0 · W2m↗
+  drawSmallText(fb, `SHOT ${state.stroke}`, 5, 12, 'WHITE', 6);
+  const relPar = state.totalScore - state.totalParSoFar;
+  drawSmallTextCentered(fb, formatRelPar(relPar), 96, 12, relPar < 0 ? 'GOLD' : 'WHITE', 6);
   const windSpd = Math.round(Math.hypot(state.hole.def.wind.x, state.hole.def.wind.y));
   const wArrow = windArrowGlyph(state.hole.def.wind.x, state.hole.def.wind.y);
-  drawText(fb, `W${windSpd}m${wArrow}`, 72, 36, 'SKY_BLUE', 8);
-
-  // Middle labels
-  drawText(fb, 'SHOT', 12, 50, 'WHITE', 8);
-  drawText(fb, 'SCORE', 66, 50, 'WHITE', 8);
-
-  // Bottom live counters: "1 · <shot>  ±0  <total>" (spacious match to anchor!)
-  const relPar = state.totalScore - state.totalParSoFar;
-  drawText(fb, `1 · ${state.stroke}`, 12, 69, 'WHITE', 7);
-  drawText(fb, formatRelPar(relPar), 56, 69, 'WHITE', 8);
-  drawText(fb, `${state.totalScore}`, 92, 69, 'WHITE', 8);
+  const windStr = `W${windSpd}m${wArrow}`;
+  drawSmallText(fb, windStr, NES_WIDTH - 5 - windStr.length * 6, 12, 'SKY_BLUE', 6);
 }
 
-function renderSwingViewport(fb: PixelBuffer, state: RenderState): void {
-  // Exact anchor bbox: x=11..103 (w=93), y=92..190 (h=99)
-  const vx = 11;
-  const vy = 92;
-  const vw = 93;
-
-  // Sky (y=92..157)
-  fb.fillRect(vx, vy, vw, 66, 'SKY_BLUE');
-
-  // Midground horizon band (y=158..182)
-  const horizonCol: ColorKey = state.isPuttingView ? 'DARK_GREEN' : 'FAIRWAY';
-  fb.fillRect(vx, 158, vw, 25, horizonCol);
-
-  // Foreground lie strip (y=183..190)
-  const lie = state.ball.lie;
-  if (lie === 'bunker') {
-    fb.fillRect(vx, 183, vw, 8, 'SAND');
-    // Subtle dark bunker lip line
-    fb.fillRect(vx, 182, vw, 1, 'VOID');
-  } else if (lie === 'rough') {
-    fb.fillRect(vx, 183, vw, 8, 'DARK_GREEN');
-    for (let x = vx + 1; x < vx + vw - 1; x += 4) {
-      fb.setPixel(x, 184, 'DEEP_GREEN');
-      fb.setPixel(x + 2, 187, 'DEEP_GREEN');
-    }
-  } else {
-    fb.fillRect(vx, 183, vw, 8, 'DARK_GREEN');
-  }
-
-  // Two classic blue tee markers when hitting from the tee box
-  if (lie === 'tee' && !state.isPuttingView) {
-    fb.drawSprite(20, 179, TEE_MARKER_SPRITE, TEE_MARKER_LEGEND);
-    fb.drawSprite(90, 179, TEE_MARKER_SPRITE, TEE_MARKER_LEGEND);
-  }
-
-  // Putting green flag silhouette in background when putting
-  if (state.isPuttingView) {
-    fb.fillRect(88, 134, 1, 28, 'WHITE');
-    fb.fillRect(89, 134, 7, 4, 'FLAG_RED');
-    fb.fillRect(89, 138, 4, 2, 'FLAG_RED');
-  }
-
-  // Draw chunky 8-bit golfer anchored on ground y=189
-  const golferBaseX = 48;
-  drawGolfer(fb, golferBaseX, 189, state.golferFrame, state.isPuttingView);
-
-  // Ball on ground (if not already flying away)
-  if (!state.ball.inFlight) {
-    const bx = golferBaseX + 21;
-    const by = 186;
-    fb.fillRect(bx, by, 3, 2, 'WHITE');
-    fb.setPixel(bx + 1, by + 2, 'VOID');
-  }
-}
-
-function renderMeterBar(fb: PixelBuffer, state: RenderState): void {
-  // Exact anchor bbox: x=26..103 (w=78), y=192..198 (h=7)
-  // 26 ticks, each 2px wide + 1px black gap
-  const startX = 26;
-  const barY = 192;
-  const barH = 7;
-
-  for (let i = 0; i < METER_TICKS; i++) {
-    const tx = startX + i * 3;
-    const isSweet = i === METER_SWEET_LEFT || i === METER_SWEET_RIGHT;
-    let col: ColorKey = isSweet ? 'WHITE' : 'HUD_BLUE';
-
-    if (state.meterPhase !== 'idle') {
-      if (state.isPuttingView) {
-        // Putting: bar fills leftward from sweet spot (17 -> 0)
-        if (i <= METER_SWEET_LEFT && i >= state.meterTick) {
-          col = isSweet ? 'WHITE' : 'GOLD';
-        }
-      } else {
-        // 3-click full swing
-        if (state.meterPhase === 'power') {
-          if (i <= METER_SWEET_LEFT && i >= state.meterTick) {
-            col = isSweet ? 'WHITE' : 'SKY_BLUE';
-          }
-        } else if (state.meterPhase === 'accuracy' || state.meterPhase === 'locked') {
-          // Show locked power span
-          if (state.lockedPowerTick !== null && i <= METER_SWEET_LEFT && i >= state.lockedPowerTick) {
-            col = 'SKY_BLUE';
-          }
-          // Show active return cursor
-          if (i === state.meterTick) {
-            col = i > METER_SWEET_RIGHT + 1 ? 'FLAG_RED' : 'GOLD';
-          }
-          if (state.lockedAccTick !== null && i === state.lockedAccTick) {
-            col = Math.abs(i - METER_SWEET_LEFT) <= 1 ? 'WHITE' : 'FLAG_RED';
-          }
-        }
-      }
-      // Always keep current moving cursor unmistakable
-      if (i === state.meterTick && state.meterPhase !== 'locked') {
-        col = 'GOLD';
-      }
-    }
-
-    fb.fillRect(tx, barY, 2, barH, col);
-  }
-}
-
-function renderClubLabel(fb: PixelBuffer, state: RenderState): void {
-  drawTextCentered(fb, `CLUB ${state.club.id}`, 62, 207, 'WHITE', 8);
-  // Subtle lie / distance tag below club when not on tee
-  if (state.ball.lie === 'bunker') {
-    drawTextCentered(fb, 'SAND', 62, 219, 'SAND', 8);
-  } else if (state.ball.lie === 'rough') {
-    drawTextCentered(fb, 'ROUGH', 62, 219, 'FAIRWAY', 8);
-  } else if (state.isPuttingView) {
-    drawTextCentered(fb, 'GREEN', 62, 219, 'FAIRWAY', 8);
+function renderAimCornerChips(fb: PixelBuffer): void {
+  // Subtle non-intrusive bottom-left & bottom-right ◀ / ▶ aim chips
+  for (const [box, glyph] of [
+    [AIM_LEFT_BOX, '◀'],
+    [AIM_RIGHT_BOX, '▶'],
+  ] as const) {
+    fb.fillRect(box.x, box.y, box.w, box.h, 'NAVY');
+    fb.strokeRect(box.x, box.y, box.w, box.h, 'SKY_BLUE');
+    drawSmallTextCentered(fb, glyph, box.x + Math.floor(box.w / 2), box.y + 6, 'WHITE', 6);
   }
 }
 
@@ -272,23 +183,18 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
   const { hole } = state;
   const grid = hole.grid;
 
-  // 1. Render base terrain pixels + crisp 1px black outlines on water & bunkers (exact anchor style!)
+  // 1. Base terrain + crisp 1px VOID borders around water & sand bunkers
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
       const code = grid[y * MAP_W + x];
-      if (code === 0) continue; // VOID
+      if (code === 0) continue;
 
       const sx = MAP_OFFSET_X + x;
       const sy = MAP_OFFSET_Y + y;
 
-      if (code === 1) {
-        // Rough — lime-olive base with subtle dark stipple near trees
-        fb.setPixel(sx, sy, 'FAIRWAY');
-      } else if (code === 2) {
-        // Fairway
+      if (code === 1 || code === 2) {
         fb.setPixel(sx, sy, 'FAIRWAY');
       } else if (code === 3) {
-        // Tee box — dark green with classic checkered rough fringe on top/bottom/sides
         const { teeBox } = hole.def;
         const onFringe =
           x === teeBox.x ||
@@ -297,59 +203,48 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
           x === teeBox.x + teeBox.w - 2 ||
           y === teeBox.y ||
           y === teeBox.y + 1;
-        if (onFringe && ((x + y) & 1) === 0) {
-          fb.setPixel(sx, sy, 'FAIRWAY');
-        } else {
-          fb.setPixel(sx, sy, 'DARK_GREEN');
-        }
+        fb.setPixel(sx, sy, onFringe && ((x + y) & 1) === 0 ? 'FAIRWAY' : 'DARK_GREEN');
       } else if (code === 4) {
-        // Putting green
         fb.setPixel(sx, sy, 'DARK_GREEN');
       } else if (code === 5 || code === 6) {
-        // Bunker (5) or Water (6): 1px crisp VOID border where adjacent to a different terrain
         const isBorder =
           (x > 0 && grid[y * MAP_W + (x - 1)] !== code) ||
           (x < MAP_W - 1 && grid[y * MAP_W + (x + 1)] !== code) ||
           (y > 0 && grid[(y - 1) * MAP_W + x] !== code) ||
           (y < MAP_H - 1 && grid[(y + 1) * MAP_W + x] !== code);
-        if (isBorder) {
-          fb.setPixel(sx, sy, 'VOID');
-        } else {
-          fb.setPixel(sx, sy, code === 5 ? 'SAND' : 'SKY_BLUE');
-        }
+        fb.setPixel(sx, sy, isBorder ? 'VOID' : code === 5 ? 'SAND' : 'WATER');
       }
     }
   }
 
-  // 2. Authentic NES clustered white shoreline sparkles (strictly hugging eastern/lower water shore, zero grid dots!)
+  // 2. Clustered shoreline white sparkles inside eastern water shore
   const shimmerPhase = (state.frameCount >> 5) & 1;
   for (let y = 4; y < MAP_H - 4; y++) {
     for (let x = 4; x < MAP_W - 4; x++) {
       if (grid[y * MAP_W + x] !== 6) continue;
-      // Right-hand shore ripple cluster (2px inside eastern shoreline, matching anchor!)
       const nearEastShore = grid[y * MAP_W + (x + 2)] !== 6 && grid[y * MAP_W + (x + 1)] === 6;
-      if (nearEastShore && (y % 17 === 0 || y % 17 === 3)) {
+      if (nearEastShore && (y % 15 === 0 || y % 15 === 3)) {
         fb.setPixel(MAP_OFFSET_X + x - shimmerPhase, MAP_OFFSET_Y + y, 'WHITE');
       }
     }
   }
 
-  // 3. Two blue tee markers on tee box
+  // 3. Blue tee markers
   const { teeBox } = hole.def;
   fb.drawSprite(
-    MAP_OFFSET_X + teeBox.x + 7,
-    MAP_OFFSET_Y + teeBox.y + 4,
+    MAP_OFFSET_X + teeBox.x + 6,
+    MAP_OFFSET_Y + teeBox.y + 3,
     TEE_MARKER_SPRITE,
     TEE_MARKER_LEGEND,
   );
   fb.drawSprite(
-    MAP_OFFSET_X + teeBox.x + teeBox.w - 12,
-    MAP_OFFSET_Y + teeBox.y + 4,
+    MAP_OFFSET_X + teeBox.x + teeBox.w - 11,
+    MAP_OFFSET_Y + teeBox.y + 3,
     TEE_MARKER_SPRITE,
     TEE_MARKER_LEGEND,
   );
 
-  // 4. Scalloped pine trees around perimeter rough
+  // 4. Scalloped pine trees
   for (const t of hole.trees) {
     fb.drawSprite(
       MAP_OFFSET_X + t.x - 3,
@@ -359,69 +254,59 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
     );
   }
 
-  // 5. Flag & cup on the putting green
+  // 5. Cup & fluttering crimson flagstick
   const cupX = MAP_OFFSET_X + Math.round(hole.def.cup.x);
   const cupY = MAP_OFFSET_Y + Math.round(hole.def.cup.y);
   fb.fillRect(cupX - 1, cupY, 3, 2, 'VOID');
-  fb.fillRect(cupX, cupY - 10, 1, 11, 'WHITE');
+  fb.fillRect(cupX, cupY - 11, 1, 12, 'WHITE');
   const flagDir = hole.def.wind.x < 0 ? -1 : 1;
-  fb.fillRect(flagDir > 0 ? cupX + 1 : cupX - 4, cupY - 10, 4, 2, 'FLAG_RED');
-  fb.fillRect(flagDir > 0 ? cupX + 1 : cupX - 3, cupY - 8, 3, 2, 'FLAG_RED');
+  fb.fillRect(flagDir > 0 ? cupX + 1 : cupX - 5, cupY - 11, 5, 2, 'CAP_RED');
+  fb.fillRect(flagDir > 0 ? cupX + 1 : cupX - 4, cupY - 9, 4, 2, 'CAP_RED');
 
-  // 6. Aim line & target reticle when ready to hit
+  // 6. Aim line & landing reticle or live flight trail
   const bx = MAP_OFFSET_X + Math.round(state.ball.x);
   const by = MAP_OFFSET_Y + Math.round(state.ball.y);
 
   if (!state.ball.inFlight) {
     const rad = (state.aimDeg * Math.PI) / 180;
-    const lenPx = Math.min(148, Math.max(18, Math.round(state.club.carryMeters / hole.def.metersPerPx)));
-    const tx = Math.max(
-      MAP_OFFSET_X + 2,
-      Math.min(NES_WIDTH - 3, Math.round(bx + Math.sin(rad) * lenPx)),
-    );
-    const ty = Math.max(
-      MAP_OFFSET_Y + 2,
-      Math.min(NES_HEIGHT - 3, Math.round(by - Math.cos(rad) * lenPx)),
-    );
+    const lenPx = Math.min(132, Math.max(16, Math.round(state.club.carryMeters / hole.def.metersPerPx)));
+    const tx = Math.max(4, Math.min(NES_WIDTH - 5, Math.round(bx + Math.sin(rad) * lenPx)));
+    const ty = Math.max(MAP_OFFSET_Y + 4, Math.min(DIVIDER_Y - 5, Math.round(by - Math.cos(rad) * lenPx)));
     fb.drawLine(bx, by, tx, ty, 'WHITE', true);
-    // Crisp 5x5 reticle cross at expected carry
     fb.fillRect(tx - 2, ty, 5, 1, 'WHITE');
     fb.fillRect(tx, ty - 2, 1, 5, 'WHITE');
-    fb.setPixel(tx, ty, 'FLAG_RED');
+    fb.setPixel(tx, ty, 'CAP_RED');
   } else {
-    // Subtle dotted flight trail
     for (let i = 0; i < state.ball.trail.length; i += 2) {
       const pt = state.ball.trail[i];
       fb.setPixel(MAP_OFFSET_X + Math.round(pt.x), MAP_OFFSET_Y + Math.round(pt.y), 'WHITE');
     }
   }
 
-  // 7. Ball & altitude shadow (ground shadow stays at (bx, by), ball rises upward proportional to z!)
-  const altPx = Math.min(18, Math.round(state.ball.z * 0.45));
+  // 7. Ball + ground altitude shadow
+  const altPx = Math.min(16, Math.round(state.ball.z * 0.42));
   if (altPx > 0) {
     fb.fillRect(bx - 1, by, 3, 2, 'VOID');
   }
-  const ballDrawY = Math.max(MAP_OFFSET_Y, by - altPx);
+  const ballDrawY = Math.max(MAP_OFFSET_Y + 1, by - altPx);
   fb.fillRect(bx - 1, ballDrawY - 1, 3, 3, 'WHITE');
-  fb.setPixel(bx - 1, ballDrawY - 1, 'VOID');
-  fb.setPixel(bx + 1, ballDrawY + 1, 'VOID');
+  fb.setPixel(bx - 1, ballDrawY - 1, 'NAVY');
+  fb.setPixel(bx + 1, ballDrawY + 1, 'NAVY');
 }
 
 function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
-  const vx = MAP_OFFSET_X + 4;
-  const vy = MAP_OFFSET_Y + 6;
-  const vw = MAP_W - 8;
-  const vh = MAP_H - 14;
+  const vx = 4;
+  const vy = MAP_OFFSET_Y + 4;
+  const vw = NES_WIDTH - 8;
+  const vh = MAP_H - 8;
 
-  // Frame putting green zoom box in HUD_BLUE
   fb.fillRect(vx, vy, vw, vh, 'FAIRWAY');
-  fb.strokeRect(vx, vy, vw, vh, 'HUD_BLUE');
+  fb.strokeRect(vx, vy, vw, vh, 'SKY_BLUE');
 
-  // Large crisp oval putting green centered in the zoom box
   const gcx = vx + Math.floor(vw / 2);
   const gcy = vy + Math.floor(vh / 2);
-  const rx = 50;
-  const ry = 82;
+  const rx = 74;
+  const ry = 68;
   for (let y = vy + 2; y < vy + vh - 2; y++) {
     for (let x = vx + 2; x < vx + vw - 2; x++) {
       const dx = (x - gcx) / rx;
@@ -432,44 +317,42 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
     }
   }
 
-  // Title tag at top of putting panel
-  fb.fillRect(vx + 16, vy + 4, vw - 32, 11, 'VOID');
-  drawTextCentered(fb, 'PUTTING', gcx, vy + 6, 'WHITE', 8);
+  // Header badge
+  fb.fillRect(gcx - 36, vy + 4, 72, 11, 'NAVY');
+  drawSmallTextCentered(fb, 'PUTTING', gcx, vy + 6, 'WHITE', 6);
 
-  // Readable NES green-slope arrows grid inside the green!
+  // Readable directional slope arrows across the zoomed green
   const { greenSlope } = state.hole.def;
   const slopeGlyph = windArrowGlyph(greenSlope.x, greenSlope.y, 0.04);
-  for (let gy = gcy - 54; gy <= gcy + 54; gy += 27) {
-    for (let gx = gcx - 28; gx <= gcx + 28; gx += 28) {
-      const dx = (gx - gcx) / (rx - 8);
+  for (let gy = gcy - 40; gy <= gcy + 40; gy += 26) {
+    for (let gx = gcx - 48; gx <= gcx + 48; gx += 32) {
+      const dx = (gx - gcx) / (rx - 10);
       const dy = (gy - gcy) / (ry - 14);
       if (dx * dx + dy * dy <= 0.85) {
-        drawText(fb, slopeGlyph, gx - 3, gy - 3, 'FAIRWAY', 8);
+        drawSmallText(fb, slopeGlyph, gx - 2, gy - 3, 'FAIRWAY', 6);
       }
     }
   }
 
-  // Map ball & cup positions into zoomed green coords (scale 3.4x around green center)
-  const scale = 3.4;
+  const scale = 3.6;
   const gDef = state.hole.def.greenShape;
   const toZoomX = (mx: number) => Math.round(gcx + (mx - gDef.cx) * scale);
   const toZoomY = (my: number) => Math.round(gcy + (my - gDef.cy) * scale);
 
-  const cupX = Math.max(vx + 10, Math.min(vx + vw - 10, toZoomX(state.hole.def.cup.x)));
-  const cupY = Math.max(vy + 22, Math.min(vy + vh - 12, toZoomY(state.hole.def.cup.y)));
-  const ballX = Math.max(vx + 6, Math.min(vx + vw - 6, toZoomX(state.ball.x)));
-  const ballY = Math.max(vy + 20, Math.min(vy + vh - 8, toZoomY(state.ball.y)));
+  const cupX = Math.max(vx + 12, Math.min(vx + vw - 12, toZoomX(state.hole.def.cup.x)));
+  const cupY = Math.max(vy + 20, Math.min(vy + vh - 16, toZoomY(state.hole.def.cup.y)));
+  const ballX = Math.max(vx + 8, Math.min(vx + vw - 8, toZoomX(state.ball.x)));
+  const ballY = Math.max(vy + 18, Math.min(vy + vh - 14, toZoomY(state.ball.y)));
 
-  // Cup hole (crisp black circle with white rim pixel)
+  // Cup hole
   fb.fillCircle(cupX, cupY, 3, 'VOID');
   fb.setPixel(cupX - 1, cupY - 1, 'DEEP_GREEN');
 
-  // Aim line when idle
   if (!state.ball.inFlight) {
     const rad = (state.aimDeg * Math.PI) / 180;
-    const len = 34;
+    const len = 36;
     const tx = Math.max(vx + 4, Math.min(vx + vw - 4, Math.round(ballX + Math.sin(rad) * len)));
-    const ty = Math.max(vy + 18, Math.min(vy + vh - 4, Math.round(ballY - Math.cos(rad) * len)));
+    const ty = Math.max(vy + 16, Math.min(vy + vh - 14, Math.round(ballY - Math.cos(rad) * len)));
     fb.drawLine(ballX, ballY, tx, ty, 'WHITE', true);
     fb.fillRect(tx - 1, ty - 1, 3, 3, 'GOLD');
   }
@@ -477,65 +360,234 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
   // Ball
   fb.fillRect(ballX - 2, ballY - 2, 4, 4, 'WHITE');
   fb.setPixel(ballX - 2, ballY - 2, 'DARK_GREEN');
-  fb.setPixel(ballX + 1, ballY + 1, 'VOID');
+  fb.setPixel(ballX + 1, ballY + 1, 'NAVY');
 
   // Slope legend footer
   const slopeStrength = Math.round(Math.hypot(greenSlope.x, greenSlope.y) * 10);
-  fb.fillRect(vx + 10, vy + vh - 14, vw - 20, 11, 'VOID');
-  drawTextCentered(fb, `SLOPE ${slopeGlyph}${slopeStrength}`, gcx, vy + vh - 12, 'GOLD', 8);
+  fb.fillRect(gcx - 36, vy + vh - 13, 72, 11, 'NAVY');
+  drawSmallTextCentered(fb, `SLOPE ${slopeGlyph}${slopeStrength}`, gcx, vy + vh - 11, 'GOLD', 6);
+}
+
+function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
+  // Sunny blue sky (y=202..294) matching refs/art-style-golfers.png & refs/swing-sequence-7frame.png!
+  fb.fillRect(0, SCENE_Y, NES_WIDTH, HORIZON_Y - SCENE_Y, 'SKY_BLUE');
+
+  // Fluffy 8-bit clouds drifting gently across sky
+  const drift = (state.frameCount >> 5) % 240;
+  const c1x = ((26 + drift) % 220) - 24;
+  const c2x = ((126 + (drift >> 1)) % 220) - 24;
+  fb.drawSprite(c1x, SCENE_Y + 16, CLOUD_SPRITE, CLOUD_LEGEND, 2);
+  fb.drawSprite(c2x, SCENE_Y + 26, CLOUD_SPRITE, CLOUD_LEGEND, 2);
+
+  // Vibrant sunlit fairway grass (y=294..384)
+  const lie = state.ball.lie;
+  const baseGround: ColorKey = state.isPuttingView ? 'DARK_GREEN' : 'FAIRWAY';
+  fb.fillRect(0, HORIZON_Y, NES_WIDTH, NES_HEIGHT - HORIZON_Y, baseGround);
+
+  // Horizon trees on the right (exact style from refs/art-style-golfers.png & refs/swing-sequence-7frame.png!)
+  fb.drawSprite(142, HORIZON_Y - 30, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 3);
+  fb.drawSprite(166, HORIZON_Y - 28, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 3);
+
+  // Distant red flagstick standing on horizon (or closer on green!)
+  if (state.isPuttingView) {
+    // Larger putting pin on right
+    fb.fillRect(142, HORIZON_Y - 34, 2, 54, 'WHITE');
+    fb.fillRect(144, HORIZON_Y - 34, 14, 6, 'CAP_RED');
+    fb.fillRect(144, HORIZON_Y - 28, 9, 4, 'CAP_RED');
+    fb.fillRect(139, HORIZON_Y + 19, 8, 3, 'VOID');
+  } else {
+    // Distant horizon flagstick (just like refs/swing-sequence-7frame.png!)
+    fb.fillRect(114, HORIZON_Y - 14, 2, 15, 'DARK_GREEN');
+    fb.fillRect(116, HORIZON_Y - 14, 6, 4, 'CAP_RED');
+    fb.fillRect(112, HORIZON_Y, 6, 2, 'DARK_GREEN');
+  }
+
+  // Lie-specific foreground texture
+  if (lie === 'tee' && !state.isPuttingView) {
+    // Clean darker green tee strip + two blue tee markers
+    fb.fillRect(0, 344, NES_WIDTH, 16, 'DARK_GREEN');
+    fb.drawSprite(24, 346, TEE_MARKER_SPRITE, TEE_MARKER_LEGEND, 1);
+    fb.drawSprite(162, 346, TEE_MARKER_SPRITE, TEE_MARKER_LEGEND, 1);
+  } else if (lie === 'bunker') {
+    // Sunlit sand trap sweeping under the golfer's feet!
+    fb.fillRect(0, 336, NES_WIDTH, 24, 'SAND');
+    fb.fillRect(0, 335, NES_WIDTH, 1, 'NAVY');
+    // Subtle sand stipple dots
+    for (let x = 10; x < NES_WIDTH - 10; x += 18) {
+      fb.setPixel(x, 342, 'SKIN');
+      fb.setPixel(x + 9, 350, 'SKIN');
+    }
+  } else if (lie === 'rough') {
+    // Chunky dark-green rough grass tufts
+    for (let x = 8; x < NES_WIDTH - 8; x += 16) {
+      fb.fillRect(x, 342, 2, 5, 'DARK_GREEN');
+      fb.fillRect(x + 3, 344, 2, 3, 'DEEP_GREEN');
+      fb.fillRect(x + 8, 350, 2, 4, 'DARK_GREEN');
+    }
+  }
+
+  // Launched white golf ball soaring up into the blue sky during Frame 6 Admire-the-Shot!
+  if (state.ball.inFlight && !state.isPuttingView && state.skyBallProgress > 0) {
+    const t = Math.min(1, state.skyBallProgress);
+    const sx = Math.round(98 + t * 52);
+    // Crisp parabolic sky arc up into the upper-right sky (just like refs/swing-sequence-7frame.png!)
+    const sy = Math.round(344 - Math.sin(t * Math.PI * 0.72) * 124);
+    const size = t > 0.65 ? 2 : 3;
+    fb.fillRect(sx, Math.max(SCENE_Y + 6, sy), size, size, 'WHITE');
+  }
+
+  // Hero 7-Frame Chunky Pixel Golfer (scale=3 -> 54x93px, feet grounded at y=354!)
+  const golferX = 76;
+  const groundY = 354;
+  drawGolfer(fb, golferX, groundY, state.golferFrame, 3, state.isPuttingView);
+
+  // Ball sitting crisp on grass right in front of clubhead when idle/swinging before launch
+  if (!state.ball.inFlight) {
+    fb.fillRect(golferX + 26, groundY - 4, 4, 4, 'WHITE');
+    fb.setPixel(golferX + 26, groundY - 4, lie === 'bunker' ? 'SAND' : baseGround);
+    fb.setPixel(golferX + 29, groundY - 4, lie === 'bunker' ? 'SAND' : baseGround);
+  }
+
+  // Live crisp 1-line cue pill tucked neatly at top of sunny sky (never occludes golfer or trees!)
+  renderSceneCuePill(fb, state);
+
+  // Wide 28-tick 3-click meter bar embedded cleanly along bottom grass (y=360..378)
+  renderWideMeterBar(fb, state);
+}
+
+function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
+  let text = state.isPuttingView ? 'TAP SCENE TO PUTT' : 'TAP SCENE TO SWING';
+  let col: ColorKey = 'WHITE';
+
+  if (state.bannerText && !state.ball.inFlight && state.meterPhase === 'idle') {
+    text = 'TAP TO CONTINUE';
+    col = 'GOLD';
+  } else if (state.ball.inFlight) {
+    const rem = Math.max(1, Math.round(distanceMeters(state.hole, state.ball, state.hole.def.cup)));
+    text = `IN FLIGHT · ${rem}m`;
+    col = 'GOLD';
+  } else if (state.meterPhase === 'power') {
+    text = state.isPuttingView ? 'TAP: LOCK PUTT!' : 'TAP: LOCK POWER!';
+    col = 'GOLD';
+  } else if (state.meterPhase === 'accuracy') {
+    text = 'TAP: SNAP ON WHITE!';
+    col = 'GOLD';
+  }
+
+  const w = Math.min(180, text.length * 6 + 12);
+  const x = Math.floor((NES_WIDTH - w) / 2);
+  const y = SCENE_Y + 4;
+  fb.fillRect(x, y, w, 11, 'NAVY');
+  fb.strokeRect(x, y, w, 11, state.meterPhase === 'idle' ? 'WHITE' : 'GOLD');
+  drawSmallTextCentered(fb, text, NES_WIDTH / 2, y + 2, col, 6);
+}
+
+function renderWideMeterBar(fb: PixelBuffer, state: RenderState): void {
+  // Wide crisp 28-tick bar across bottom of golfer scene: x=12..180 (w=168), y=362..374 (h=12)
+  const startX = 12;
+  const barY = 363;
+  const barH = 11;
+
+  // Crisp navy frame tray
+  fb.fillRect(startX - 3, barY - 3, METER_TICKS * 6 + 5, barH + 6, 'NAVY');
+  fb.strokeRect(startX - 3, barY - 3, METER_TICKS * 6 + 5, barH + 6, 'WHITE');
+
+  for (let i = 0; i < METER_TICKS; i++) {
+    const tx = startX + i * 6;
+    const isSweet = i === METER_SWEET_LEFT || i === METER_SWEET_RIGHT;
+    let col: ColorKey = isSweet ? 'WHITE' : i > METER_SWEET_RIGHT ? 'DARK_BLUE' : 'HUD_BLUE';
+
+    if (state.meterPhase !== 'idle') {
+      if (state.isPuttingView) {
+        if (i <= METER_SWEET_LEFT && i >= state.meterTick) {
+          col = isSweet ? 'WHITE' : 'GOLD';
+        }
+      } else {
+        if (state.meterPhase === 'power') {
+          if (i <= METER_SWEET_LEFT && i >= state.meterTick) {
+            col = isSweet ? 'WHITE' : 'SKY_BLUE';
+          }
+        } else if (state.meterPhase === 'accuracy' || state.meterPhase === 'locked') {
+          if (state.lockedPowerTick !== null && i <= METER_SWEET_LEFT && i >= state.lockedPowerTick) {
+            col = 'SKY_BLUE';
+          }
+          if (i === state.meterTick) {
+            col = i > METER_SWEET_RIGHT + 1 ? 'CAP_RED' : 'GOLD';
+          }
+          if (state.lockedAccTick !== null && i === state.lockedAccTick) {
+            col = Math.abs(i - METER_SWEET_LEFT) <= 1 ? 'WHITE' : 'CAP_RED';
+          }
+        }
+      }
+      if (i === state.meterTick && state.meterPhase !== 'locked') {
+        col = 'GOLD';
+      }
+    }
+
+    fb.fillRect(tx, barY, 5, barH, col);
+  }
 }
 
 function renderBanner(fb: PixelBuffer, title: string, sub: string | null): void {
-  const bw = 188;
-  const bh = sub ? 36 : 24;
+  const bw = 164;
+  const bh = sub ? 34 : 22;
   const bx = Math.floor((NES_WIDTH - bw) / 2);
-  const by = Math.floor((NES_HEIGHT - bh) / 2) - 8;
-  fb.fillRect(bx, by, bw, bh, 'VOID');
-  fb.strokeRect(bx, by, bw, bh, 'HUD_BLUE');
+  const by = DIVIDER_Y - Math.floor(bh / 2);
+  fb.fillRect(bx, by, bw, bh, 'NAVY');
+  fb.strokeRect(bx, by, bw, bh, 'SKY_BLUE');
   fb.strokeRect(bx + 2, by + 2, bw - 4, bh - 4, 'WHITE');
-  drawTextCentered(fb, title, NES_WIDTH / 2, by + 8, 'GOLD', 8);
+  drawSmallTextCentered(fb, title, NES_WIDTH / 2, by + 7, 'GOLD', 6);
   if (sub) {
-    drawTextCentered(fb, sub, NES_WIDTH / 2, by + 20, 'WHITE', 8);
+    drawSmallTextCentered(fb, sub, NES_WIDTH / 2, by + 19, 'WHITE', 6);
   }
 }
 
 function renderScorecard(fb: PixelBuffer, state: RenderState): void {
-  // Classic 8-bit NES Scorecard screen
-  fb.strokeRect(10, 10, 236, 220, 'HUD_BLUE');
-  fb.strokeRect(13, 13, 230, 214, 'HUD_BLUE');
+  // Full-screen sunny-accented portrait scorecard
+  fb.fillRect(0, 0, NES_WIDTH, NES_HEIGHT, 'NAVY');
+  fb.strokeRect(6, 6, NES_WIDTH - 12, NES_HEIGHT - 12, 'SKY_BLUE');
+  fb.strokeRect(9, 9, NES_WIDTH - 18, NES_HEIGHT - 18, 'WHITE');
 
-  drawTextCentered(fb, 'NES GOLF SCORECARD', 128, 24, 'WHITE', 8);
-  fb.fillRect(24, 38, 208, 2, 'HUD_BLUE');
+  drawTextCentered(fb, 'SCORECARD', 96, 24, 'GOLD', 8);
+  fb.fillRect(18, 38, NES_WIDTH - 36, 2, 'SKY_BLUE');
 
-  drawText(fb, 'HOLE', 28, 48, 'SKY_BLUE', 8);
-  drawText(fb, 'PAR', 96, 48, 'SKY_BLUE', 8);
-  drawText(fb, 'SCORE', 148, 48, 'SKY_BLUE', 8);
-  drawText(fb, '+/-', 204, 48, 'SKY_BLUE', 8);
-  fb.fillRect(24, 60, 208, 1, 'HUD_BLUE');
+  drawSmallText(fb, 'HOLE', 20, 50, 'SKY_BLUE', 6);
+  drawSmallText(fb, 'PAR', 76, 50, 'SKY_BLUE', 6);
+  drawSmallText(fb, 'SCR', 112, 50, 'SKY_BLUE', 6);
+  drawSmallText(fb, '+/-', 150, 50, 'SKY_BLUE', 6);
+  fb.fillRect(18, 62, NES_WIDTH - 36, 1, 'HUD_BLUE');
 
   let totalPar = 0;
   let totalStrokes = 0;
   for (let i = 0; i < state.holePars.length; i++) {
-    const y = 72 + i * 24;
+    const y = 76 + i * 28;
     const par = state.holePars[i];
     const score = state.holeScores[i] ?? par;
     totalPar += par;
     totalStrokes += score;
     const diff = score - par;
-    const diffCol: ColorKey = diff < 0 ? 'GOLD' : diff === 0 ? 'WHITE' : 'FLAG_RED';
+    const diffCol: ColorKey = diff < 0 ? 'GOLD' : diff === 0 ? 'WHITE' : 'CAP_RED';
 
-    drawText(fb, `OUT ${i + 1}`, 28, y, 'WHITE', 8);
-    drawText(fb, `${par}`, 104, y, 'WHITE', 8);
-    drawText(fb, `${score}`, 164, y, 'WHITE', 8);
-    drawText(fb, formatRelPar(diff), 204, y, diffCol, 8);
+    drawSmallText(fb, `OUT ${i + 1}`, 20, y, 'WHITE', 6);
+    drawSmallText(fb, `${par}`, 82, y, 'WHITE', 6);
+    drawSmallText(fb, `${score}`, 118, y, 'WHITE', 6);
+    drawSmallText(fb, formatRelPar(diff), 150, y, diffCol, 6);
   }
 
-  fb.fillRect(24, 148, 208, 2, 'HUD_BLUE');
+  fb.fillRect(18, 162, NES_WIDTH - 36, 2, 'SKY_BLUE');
   const totalDiff = totalStrokes - totalPar;
-  drawText(fb, 'TOTAL', 28, 160, 'GOLD', 8);
-  drawText(fb, `${totalPar}`, 100, 160, 'WHITE', 8);
-  drawText(fb, `${totalStrokes}`, 160, 160, 'GOLD', 8);
-  drawText(fb, formatRelPar(totalDiff), 200, 160, totalDiff <= 0 ? 'GOLD' : 'FLAG_RED', 8);
+  drawSmallText(fb, 'TOTAL', 20, 174, 'GOLD', 6);
+  drawSmallText(fb, `${totalPar}`, 80, 174, 'WHITE', 6);
+  drawSmallText(fb, `${totalStrokes}`, 116, 174, 'GOLD', 6);
+  drawSmallText(fb, formatRelPar(totalDiff), 150, 174, totalDiff <= 0 ? 'GOLD' : 'CAP_RED', 6);
+
+  // Celebratory mini sunny golfer admiring his round right inside the scorecard!
+  fb.fillRect(18, 200, NES_WIDTH - 36, 98, 'SKY_BLUE');
+  fb.fillRect(18, 256, NES_WIDTH - 36, 42, 'FAIRWAY');
+  fb.drawSprite(130, 232, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 2);
+  fb.drawSprite(150, 234, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 2);
+  drawGolfer(fb, 76, 290, 6, 2, false);
+  fb.strokeRect(18, 200, NES_WIDTH - 36, 98, 'SKY_BLUE');
 
   const rating =
     totalDiff <= -2
@@ -545,93 +597,71 @@ function renderScorecard(fb: PixelBuffer, state: RenderState): void {
         : totalDiff <= 3
           ? 'NICE TRY!'
           : 'KEEP PRACTICING!';
-  drawTextCentered(fb, rating, 128, 186, 'SKY_BLUE', 8);
-  drawTextCentered(fb, 'TAP SWING TO REPLAY', 128, 206, 'WHITE', 8);
+  drawSmallTextCentered(fb, rating, 96, 314, 'GOLD', 6);
+  drawSmallTextCentered(fb, 'TAP SCREEN TO REPLAY', 96, 342, 'WHITE', 6);
 }
 
 function renderContactSheet(fb: PixelBuffer): void {
-  // Visual inspection sheet: all 5 golfer frames + tiles + palette swatches + bitmap font
-  drawTextCentered(fb, 'CONTACT SHEET 256X240', 128, 4, 'GOLD', 8);
-  fb.fillRect(4, 14, 248, 1, 'HUD_BLUE');
+  // Full 7-Frame Contact Sheet (192x384) comparing directly against refs/swing-sequence-7frame.png!
+  fb.fillRect(0, 0, NES_WIDTH, NES_HEIGHT, 'NAVY');
+  drawSmallTextCentered(fb, '7-FRAME SWING SHEET 192X384', 96, 5, 'GOLD', 6);
+  fb.fillRect(4, 15, NES_WIDTH - 8, 1, 'SKY_BLUE');
 
-  // Row 1: 5 Golfer Swing Frames side by side (y=18..94) — strictly inside 46x62 cells!
-  for (let i = 0; i < 5; i++) {
-    const bx = 5 + i * 50;
-    const by = 18;
-    const bw = 46;
-    const bh = 62;
-    fb.fillRect(bx, by, bw, 36, 'SKY_BLUE');
-    fb.fillRect(bx, by + 36, bw, 16, 'FAIRWAY');
-    fb.fillRect(bx, by + 52, bw, 10, 'DARK_GREEN');
-    fb.strokeRect(bx, by, bw, bh, 'HUD_BLUE');
-    drawGolfer(fb, bx + 19, by + 59, i as SwingFrame, false);
-    // Ball for context (strictly inside right margin!)
-    if (i <= 3) {
-      fb.fillRect(bx + 40, by + 56, 3, 2, 'WHITE');
+  // Row 1: Frames 0..3 (4 cells x 44px wide)
+  // Row 2: Frames 4..6 + Horizon Tree (4 cells x 44px wide)
+  const cellW = 44;
+  const cellH = 74;
+  for (let i = 0; i < 7; i++) {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const bx = 5 + col * 46;
+    const by = 20 + row * 88;
+    fb.fillRect(bx, by, cellW, 38, 'SKY_BLUE');
+    fb.fillRect(bx, by + 38, cellW, cellH - 38, 'FAIRWAY');
+    fb.strokeRect(bx, by, cellW, cellH, 'WHITE');
+    drawGolfer(fb, bx + 20, by + cellH - 4, i as SwingFrame, 2, false);
+    if (i === 0 || i === 4) {
+      fb.fillRect(bx + 36, by + cellH - 7, 3, 3, 'WHITE');
     }
-    drawText(fb, `${i}:${SWING_FRAME_NAMES[i].slice(0, 4)}`, bx + 1, by + 65, 'WHITE', 7);
+    drawSmallTextCentered(fb, `${i}:${SWING_FRAME_NAMES[i]}`, bx + 22, by + cellH + 3, 'WHITE', 6);
   }
 
-  // Row 2: Tiles, Sprites & Swatches (y=96..158)
-  fb.fillRect(4, 96, 248, 1, 'HUD_BLUE');
-  drawText(fb, 'TILES', 8, 100, 'SKY_BLUE', 8);
-  drawText(fb, 'PALETTE', 170, 100, 'SKY_BLUE', 8);
+  // 8th slot: Horizon Tree & Cloud preview
+  const tx = 5 + 3 * 46;
+  const ty = 20 + 88;
+  fb.fillRect(tx, ty, cellW, 38, 'SKY_BLUE');
+  fb.fillRect(tx, ty + 38, cellW, cellH - 38, 'FAIRWAY');
+  fb.drawSprite(tx + 6, ty + 8, CLOUD_SPRITE, CLOUD_LEGEND, 1);
+  fb.drawSprite(tx + 12, ty + 18, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 2);
+  fb.strokeRect(tx, ty, cellW, cellH, 'WHITE');
+  drawSmallTextCentered(fb, 'TREE', tx + 22, ty + cellH + 3, 'GOLD', 6);
 
-  // Tile previews
-  // Fairway + Trees
-  fb.fillRect(8, 112, 34, 34, 'FAIRWAY');
-  fb.drawSprite(12, 118, PINE_TREE_SPRITE, PINE_TREE_LEGEND);
-  fb.drawSprite(24, 124, PINE_TREE_SPRITE, PINE_TREE_LEGEND);
-  fb.drawSprite(16, 132, PINE_TREE_SPRITE, PINE_TREE_LEGEND);
-  fb.strokeRect(8, 112, 34, 34, 'HUD_BLUE');
-
-  // Water w/ 1px black outline
-  fb.fillRect(48, 112, 34, 34, 'FAIRWAY');
-  fb.fillRect(54, 118, 22, 22, 'VOID');
-  fb.fillRect(55, 119, 20, 20, 'SKY_BLUE');
-  fb.setPixel(60, 124, 'WHITE');
-  fb.setPixel(67, 130, 'WHITE');
-  fb.strokeRect(48, 112, 34, 34, 'HUD_BLUE');
-
-  // Sand bunker w/ 1px black outline
-  fb.fillRect(88, 112, 34, 34, 'FAIRWAY');
-  fb.fillRect(94, 120, 22, 16, 'VOID');
-  fb.fillRect(95, 121, 20, 14, 'SAND');
-  fb.strokeRect(88, 112, 34, 34, 'HUD_BLUE');
-
-  // Putting green + flag
-  fb.fillRect(128, 112, 34, 34, 'FAIRWAY');
-  fb.fillCircle(145, 129, 12, 'DARK_GREEN');
-  fb.fillRect(145, 118, 1, 12, 'WHITE');
-  fb.fillRect(146, 118, 5, 3, 'FLAG_RED');
-  fb.strokeRect(128, 112, 34, 34, 'HUD_BLUE');
-
-  // Palette swatches (14 locked colors)
+  // Palette swatches (y=204..262)
+  fb.fillRect(4, 200, NES_WIDTH - 8, 1, 'SKY_BLUE');
+  drawSmallText(fb, 'LOCKED PALETTE (17)', 8, 206, 'SKY_BLUE', 6);
   const keys: ColorKey[] = [
-    'VOID', 'WHITE', 'SKY_BLUE', 'HUD_BLUE', 'DARK_BLUE', 'PANTS_BLUE', 'FAIRWAY',
-    'DARK_GREEN', 'DEEP_GREEN', 'SAND', 'SKIN', 'CLUB_BROWN', 'FLAG_RED', 'GOLD',
+    'VOID', 'NAVY', 'WHITE', 'SKY_BLUE', 'WATER', 'HUD_BLUE', 'DARK_BLUE', 'PANTS_BLUE',
+    'FAIRWAY', 'DARK_GREEN', 'DEEP_GREEN', 'SAND', 'SKIN', 'CAP_RED', 'CLUB_GRAY', 'TREE_TRUNK', 'GOLD',
   ];
   keys.forEach((k, idx) => {
-    const col = idx % 7;
-    const row = Math.floor(idx / 7);
-    const sx = 170 + col * 11;
-    const sy = 114 + row * 14;
-    fb.fillRect(sx, sy, 9, 11, k);
-    fb.strokeRect(sx, sy, 9, 11, 'WHITE');
+    const col = idx % 9;
+    const row = Math.floor(idx / 9);
+    const sx = 8 + col * 20;
+    const sy = 218 + row * 18;
+    fb.fillRect(sx, sy, 16, 14, k);
+    fb.strokeRect(sx, sy, 16, 14, 'WHITE');
   });
 
-  // Row 3: Custom 8x8 Bitmap Font Audit (y=158..234)
-  fb.fillRect(4, 158, 248, 1, 'HUD_BLUE');
-  drawText(fb, '8X8 BITMAP FONT', 8, 162, 'SKY_BLUE', 8);
+  // Compact 5x7 font audit (y=264..372)
+  fb.fillRect(4, 260, NES_WIDTH - 8, 1, 'SKY_BLUE');
+  drawSmallText(fb, '5X7 PIXEL FONT', 8, 266, 'SKY_BLUE', 6);
   ALL_FONT_SAMPLE_ROWS.forEach((row, idx) => {
-    drawText(fb, row, 10, 176 + idx * 14, 'WHITE', 8);
+    drawSmallText(fb, row, 10, 282 + idx * 16, 'WHITE', 6);
   });
 }
 
 function renderDebugRegions(fb: PixelBuffer): void {
-  // Overlay art-bible pixel region boxes in FLAG_RED / GOLD
-  fb.strokeRect(6, 9, 111, 81, 'FLAG_RED'); // HUD
-  fb.strokeRect(11, 92, 93, 99, 'GOLD'); // Swing viewport
-  fb.strokeRect(26, 192, 78, 7, 'FLAG_RED'); // Meter bar
-  fb.strokeRect(MAP_OFFSET_X, MAP_OFFSET_Y, MAP_W, MAP_H, 'GOLD'); // Overhead map
+  fb.strokeRect(0, 0, NES_WIDTH, HUD_H, 'CAP_RED'); // HUD
+  fb.strokeRect(0, MAP_OFFSET_Y, MAP_W, MAP_H, 'GOLD'); // Top 50% Hole
+  fb.strokeRect(0, SCENE_Y, NES_WIDTH, NES_HEIGHT - SCENE_Y, 'CAP_RED'); // Bottom 50% Golfer Scene
 }

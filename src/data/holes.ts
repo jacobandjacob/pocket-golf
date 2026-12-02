@@ -1,9 +1,10 @@
 export type TerrainType = 'ob' | 'rough' | 'fairway' | 'tee' | 'green' | 'bunker' | 'water';
 
-export const MAP_W = 128;
-export const MAP_H = 224;
-export const MAP_OFFSET_X = 120;
-export const MAP_OFFSET_Y = 16;
+// Spacious full-width portrait top-half overhead map (192x178 inside 192x384 canvas!)
+export const MAP_W = 192;
+export const MAP_H = 178;
+export const MAP_OFFSET_X = 0;
+export const MAP_OFFSET_Y = 22;
 
 export interface Vec2 {
   x: number;
@@ -45,7 +46,6 @@ export interface HoleDef {
   wind: Vec2;
   /** Green slope vector (m/s^2 acceleration on putting green) */
   greenSlope: Vec2;
-  /** Visual & physical terrain shapes in MAP_W x MAP_H pixel space */
   landPolygons?: readonly (readonly Vec2[])[];
   landShapes?: readonly EllipseShape[];
   fairwayPolygons?: readonly (readonly Vec2[])[];
@@ -56,9 +56,7 @@ export interface HoleDef {
   bunkerShapes?: readonly EllipseShape[];
   waterPolygons?: readonly (readonly Vec2[])[];
   waterShapes?: readonly EllipseShape[];
-  /** Optional explicit tree seed */
   treeSeed: number;
-  /** Optional safe drop point if player splashes into water */
   waterDrop?: Vec2;
 }
 
@@ -131,171 +129,167 @@ function mulberry32(seed: number): () => number {
 }
 
 export const HOLE_DEFS: readonly HoleDef[] = [
-  // HOLE 1: Par 4, 320m — Straight classic opener with organic wooded border & bunkers
+  // HOLE 1: Par 4, 320m — Wide sunlit classic opener
   {
     number: 1,
     label: 'OUT 1',
     par: 4,
     distanceMeters: 320,
-    metersPerPx: 1.95,
-    tee: { x: 64, y: 196 },
-    cup: { x: 64, y: 34 },
+    metersPerPx: 2.38,
+    tee: { x: 96, y: 158 },
+    cup: { x: 96, y: 24 },
     defaultTeeAimDeg: 0,
     wind: { x: 1.2, y: 0.3 },
     greenSlope: { x: 0.14, y: 0.06 },
     landPolygons: [
       [
-        { x: 28, y: 20 },
-        { x: 52, y: 10 },
-        { x: 80, y: 12 },
-        { x: 102, y: 26 },
-        { x: 108, y: 58 },
-        { x: 104, y: 96 },
-        { x: 108, y: 140 },
-        { x: 118, y: 184 },
-        { x: 124, y: 223 },
-        { x: 6, y: 223 },
-        { x: 12, y: 184 },
-        { x: 22, y: 142 },
-        { x: 20, y: 96 },
-        { x: 24, y: 54 },
+        { x: 52, y: 14 },
+        { x: 84, y: 6 },
+        { x: 118, y: 8 },
+        { x: 144, y: 20 },
+        { x: 152, y: 52 },
+        { x: 148, y: 92 },
+        { x: 154, y: 132 },
+        { x: 168, y: 164 },
+        { x: 174, y: 177 },
+        { x: 20, y: 177 },
+        { x: 28, y: 156 },
+        { x: 42, y: 124 },
+        { x: 40, y: 82 },
+        { x: 44, y: 42 },
       ],
     ],
     fairwayPolygons: [
       [
-        { x: 42, y: 42 },
-        { x: 86, y: 42 },
-        { x: 90, y: 94 },
-        { x: 86, y: 148 },
-        { x: 84, y: 196 },
-        { x: 44, y: 196 },
-        { x: 42, y: 146 },
-        { x: 38, y: 96 },
+        { x: 68, y: 30 },
+        { x: 124, y: 30 },
+        { x: 130, y: 78 },
+        { x: 124, y: 128 },
+        { x: 118, y: 158 },
+        { x: 74, y: 158 },
+        { x: 68, y: 126 },
+        { x: 64, y: 78 },
       ],
     ],
-    teeBox: { x: 48, y: 189, w: 32, h: 14 },
-    greenShape: { cx: 64, cy: 36, rx: 16, ry: 10 },
+    teeBox: { x: 78, y: 152, w: 36, h: 12 },
+    greenShape: { cx: 96, cy: 26, rx: 20, ry: 9 },
     bunkerShapes: [
-      { cx: 39, cy: 114, rx: 6, ry: 10, rot: -0.18 },
-      { cx: 89, cy: 92, rx: 6, ry: 10, rot: 0.15 },
-      { cx: 48, cy: 46, rx: 7, ry: 4, rot: -0.35 },
-      { cx: 81, cy: 39, rx: 5, ry: 7, rot: 0.2 },
+      { cx: 64, cy: 94, rx: 7, ry: 10, rot: -0.18 },
+      { cx: 128, cy: 72, rx: 7, ry: 10, rot: 0.15 },
+      { cx: 76, cy: 36, rx: 8, ry: 4, rot: -0.35 },
+      { cx: 118, cy: 30, rx: 6, ry: 7, rot: 0.2 },
     ],
     waterShapes: [],
     treeSeed: 101,
   },
 
-  // HOLE 2: Par 4, 361m — Signature dogleg around central lake (sculpted directly from refs/nes-golf-anchor.png!)
+  // HOLE 2: Par 4, 361m — Iconic dogleg around shimmering central-left lake (expanded cleanly to 192x178!)
   {
     number: 2,
     label: 'OUT 2',
     par: 4,
     distanceMeters: 361,
-    metersPerPx: 2.15,
-    tee: { x: 42, y: 199 },
-    cup: { x: 39, y: 39 },
-    defaultTeeAimDeg: 22, // Aims cleanly down right-side fairway past the lake!
+    metersPerPx: 2.75,
+    tee: { x: 78, y: 158 },
+    cup: { x: 74, y: 26 },
+    defaultTeeAimDeg: 22,
     wind: { x: 2.0, y: -1.0 },
     greenSlope: { x: -0.18, y: 0.1 },
-    // Organic continuous silhouette matching refs/nes-golf-anchor.png (broad forested lower-right down to y=223!)
     landPolygons: [
       [
-        { x: 24, y: 20 },
-        { x: 44, y: 15 },
-        { x: 68, y: 20 },
-        { x: 86, y: 34 },
-        { x: 98, y: 56 },
-        { x: 106, y: 82 },
-        { x: 107, y: 108 },
-        { x: 98, y: 134 },
-        { x: 90, y: 156 },
-        { x: 96, y: 174 },
-        { x: 116, y: 186 },
-        { x: 126, y: 202 },
-        { x: 126, y: 223 },
-        { x: 2, y: 223 },
-        { x: 2, y: 186 },
-        { x: 10, y: 162 },
-        { x: 24, y: 146 },
-        { x: 22, y: 128 },
-        { x: 8, y: 112 },
-        { x: 2, y: 86 },
-        { x: 2, y: 54 },
-        { x: 10, y: 32 },
+        { x: 54, y: 12 },
+        { x: 80, y: 7 },
+        { x: 112, y: 12 },
+        { x: 138, y: 24 },
+        { x: 156, y: 46 },
+        { x: 166, y: 70 },
+        { x: 166, y: 94 },
+        { x: 154, y: 114 },
+        { x: 142, y: 130 },
+        { x: 152, y: 146 },
+        { x: 176, y: 158 },
+        { x: 186, y: 177 },
+        { x: 24, y: 177 },
+        { x: 24, y: 148 },
+        { x: 38, y: 132 },
+        { x: 52, y: 118 },
+        { x: 48, y: 102 },
+        { x: 28, y: 88 },
+        { x: 22, y: 66 },
+        { x: 24, y: 40 },
+        { x: 36, y: 22 },
       ],
     ],
-    // Smooth continuous dogleg fairway hugging right side of lake up to crown (clear chute out of tee!)
     fairwayPolygons: [
       [
-        { x: 24, y: 32 },
-        { x: 64, y: 28 },
-        { x: 86, y: 48 },
-        { x: 96, y: 80 },
-        { x: 96, y: 116 },
-        { x: 84, y: 148 },
-        { x: 76, y: 174 },
-        { x: 62, y: 196 },
-        { x: 24, y: 196 },
-        { x: 28, y: 158 },
-        { x: 36, y: 134 },
-        { x: 58, y: 116 },
-        { x: 64, y: 82 },
-        { x: 46, y: 56 },
-        { x: 22, y: 48 },
+        { x: 54, y: 20 },
+        { x: 106, y: 18 },
+        { x: 138, y: 36 },
+        { x: 152, y: 66 },
+        { x: 150, y: 96 },
+        { x: 134, y: 120 },
+        { x: 120, y: 142 },
+        { x: 100, y: 158 },
+        { x: 58, y: 158 },
+        { x: 62, y: 128 },
+        { x: 70, y: 106 },
+        { x: 100, y: 94 },
+        { x: 108, y: 66 },
+        { x: 86, y: 42 },
+        { x: 52, y: 34 },
       ],
     ],
-    teeBox: { x: 22, y: 192, w: 38, h: 15 },
-    greenShape: { cx: 39, cy: 39, rx: 14, ry: 7 },
-    // Curved greenside bunkers + angled crescent mid-right bunker matching refs/nes-golf-anchor.png
+    teeBox: { x: 58, y: 152, w: 40, h: 12 },
+    greenShape: { cx: 74, cy: 26, rx: 18, ry: 7 },
     bunkerPolygons: [
       // Top-left curved greenside bunker
       [
-        { x: 21, y: 36 },
-        { x: 26, y: 30 },
-        { x: 37, y: 28 },
-        { x: 38, y: 32 },
-        { x: 30, y: 35 },
-        { x: 24, y: 39 },
+        { x: 50, y: 24 },
+        { x: 56, y: 18 },
+        { x: 70, y: 16 },
+        { x: 72, y: 20 },
+        { x: 62, y: 23 },
+        { x: 54, y: 27 },
       ],
       // Bottom-right curved greenside bunker
       [
-        { x: 40, y: 49 },
-        { x: 47, y: 46 },
-        { x: 52, y: 42 },
-        { x: 55, y: 45 },
-        { x: 49, y: 51 },
-        { x: 42, y: 52 },
+        { x: 76, y: 35 },
+        { x: 86, y: 33 },
+        { x: 92, y: 29 },
+        { x: 96, y: 32 },
+        { x: 88, y: 37 },
+        { x: 78, y: 38 },
       ],
-      // Mid-right angled crescent fairway bunker (matching anchor!)
+      // Mid-right angled crescent fairway bunker
       [
-        { x: 86, y: 100 },
-        { x: 91, y: 106 },
-        { x: 89, y: 120 },
-        { x: 82, y: 124 },
-        { x: 78, y: 120 },
-        { x: 83, y: 111 },
+        { x: 136, y: 80 },
+        { x: 143, y: 86 },
+        { x: 140, y: 100 },
+        { x: 131, y: 103 },
+        { x: 127, y: 99 },
+        { x: 133, y: 90 },
       ],
     ],
-    // Sweeping iconic NES Golf Hole 2 central-left lake (diagonal eastern shoreline!)
     waterPolygons: [
+      // Sweeping iconic central-left lake
       [
-        { x: 6, y: 56 },
-        { x: 16, y: 54 },
-        { x: 24, y: 62 },
-        { x: 38, y: 64 },
-        { x: 52, y: 74 },
-        { x: 63, y: 88 },
-        { x: 64, y: 100 },
-        { x: 54, y: 110 },
-        { x: 36, y: 120 },
-        { x: 24, y: 118 },
-        { x: 14, y: 108 },
-        { x: 6, y: 98 },
-        { x: 3, y: 76 },
+        { x: 28, y: 44 },
+        { x: 42, y: 42 },
+        { x: 54, y: 48 },
+        { x: 74, y: 50 },
+        { x: 92, y: 60 },
+        { x: 106, y: 72 },
+        { x: 106, y: 82 },
+        { x: 92, y: 90 },
+        { x: 70, y: 98 },
+        { x: 52, y: 96 },
+        { x: 38, y: 88 },
+        { x: 28, y: 78 },
+        { x: 25, y: 60 },
       ],
     ],
     treeSeed: 202,
-    waterDrop: { x: 68, y: 142 },
+    waterDrop: { x: 112, y: 114 },
   },
 
   // HOLE 3: Par 3, 155m — Water-guarded peninsula green
@@ -304,60 +298,60 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     label: 'OUT 3',
     par: 3,
     distanceMeters: 155,
-    metersPerPx: 1.15,
-    tee: { x: 64, y: 192 },
-    cup: { x: 64, y: 52 },
+    metersPerPx: 1.32,
+    tee: { x: 96, y: 154 },
+    cup: { x: 96, y: 36 },
     defaultTeeAimDeg: 0,
     wind: { x: -2.4, y: 0.8 },
     greenSlope: { x: 0.14, y: 0.18 },
     landPolygons: [
       [
-        { x: 28, y: 24 },
-        { x: 64, y: 16 },
-        { x: 100, y: 26 },
-        { x: 112, y: 64 },
-        { x: 112, y: 124 },
-        { x: 118, y: 176 },
-        { x: 124, y: 223 },
-        { x: 8, y: 223 },
-        { x: 14, y: 176 },
-        { x: 16, y: 118 },
-        { x: 18, y: 62 },
+        { x: 46, y: 16 },
+        { x: 96, y: 10 },
+        { x: 146, y: 18 },
+        { x: 162, y: 50 },
+        { x: 162, y: 104 },
+        { x: 170, y: 148 },
+        { x: 176, y: 177 },
+        { x: 20, y: 177 },
+        { x: 28, y: 144 },
+        { x: 30, y: 96 },
+        { x: 34, y: 48 },
       ],
     ],
     fairwayPolygons: [
       [
-        { x: 40, y: 42 },
-        { x: 92, y: 42 },
-        { x: 100, y: 92 },
-        { x: 100, y: 156 },
-        { x: 88, y: 190 },
-        { x: 40, y: 190 },
-        { x: 40, y: 156 },
-        { x: 80, y: 148 },
-        { x: 82, y: 96 },
-        { x: 38, y: 76 },
+        { x: 64, y: 28 },
+        { x: 132, y: 28 },
+        { x: 144, y: 74 },
+        { x: 144, y: 128 },
+        { x: 126, y: 154 },
+        { x: 66, y: 154 },
+        { x: 66, y: 128 },
+        { x: 118, y: 122 },
+        { x: 120, y: 76 },
+        { x: 62, y: 58 },
       ],
     ],
-    teeBox: { x: 48, y: 185, w: 32, h: 14 },
-    greenShape: { cx: 64, cy: 54, rx: 17, ry: 12 },
+    teeBox: { x: 78, y: 148, w: 36, h: 12 },
+    greenShape: { cx: 96, cy: 38, rx: 22, ry: 11 },
     bunkerShapes: [
-      { cx: 43, cy: 48, rx: 5, ry: 9, rot: -0.25 },
-      { cx: 84, cy: 62, rx: 5, ry: 8, rot: 0.3 },
+      { cx: 68, cy: 34, rx: 6, ry: 9, rot: -0.25 },
+      { cx: 124, cy: 46, rx: 6, ry: 8, rot: 0.3 },
     ],
     waterPolygons: [
       [
-        { x: 22, y: 84 },
-        { x: 54, y: 80 },
-        { x: 76, y: 94 },
-        { x: 78, y: 128 },
-        { x: 66, y: 150 },
-        { x: 32, y: 152 },
-        { x: 20, y: 124 },
+        { x: 38, y: 66 },
+        { x: 84, y: 62 },
+        { x: 112, y: 74 },
+        { x: 114, y: 104 },
+        { x: 98, y: 124 },
+        { x: 52, y: 126 },
+        { x: 36, y: 100 },
       ],
     ],
     treeSeed: 303,
-    waterDrop: { x: 64, y: 166 },
+    waterDrop: { x: 96, y: 136 },
   },
 ];
 
@@ -370,7 +364,6 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
   const def = HOLE_DEFS.find((h) => h.number === holeNumber) ?? HOLE_DEFS[0];
   const grid = new Uint8Array(MAP_W * MAP_H);
 
-  // Layer order: OB -> Rough (land) -> Fairway -> Tee -> Water -> Bunker -> Green
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
       let code = TERRAIN_CODE.ob;
@@ -451,16 +444,15 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
     }
   }
 
-  // Generate lush scalloped NES perimeter treeline + dense lower forest
+  // Lush scalloped perimeter treeline + lower forest apron
   const rng = mulberry32(def.treeSeed);
   const trees: TreePos[] = [];
   const occupied = new Uint8Array(MAP_W * MAP_H);
 
   const canPlaceTree = (tx: number, ty: number, minDist = 5): boolean => {
-    if (tx < 3 || ty < 4 || tx >= MAP_W - 4 || ty >= MAP_H - 3) return false;
+    if (tx < 4 || ty < 4 || tx >= MAP_W - 4 || ty >= MAP_H - 3) return false;
     if (grid[ty * MAP_W + tx] !== TERRAIN_CODE.rough) return false;
 
-    // Never stomp onto tee box, green, water, or bunker
     for (let dy = -3; dy <= 3; dy++) {
       for (let dx = -3; dx <= 3; dx++) {
         const nx = tx + dx;
@@ -478,7 +470,6 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
       }
     }
 
-    // Avoid exact overlapping clones
     for (let dy = -minDist; dy <= minDist; dy++) {
       for (let dx = -minDist; dx <= minDist; dx++) {
         const nx = tx + dx;
@@ -496,9 +487,9 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
     trees.push({ x: tx, y: ty });
   };
 
-  // Pass 1: Continuous scalloped perimeter treeline hugging every OB boundary pixel!
+  // Pass 1: Continuous perimeter treeline
   for (let y = 4; y < MAP_H - 3; y += 4) {
-    for (let x = 3; x < MAP_W - 4; x += 4) {
+    for (let x = 4; x < MAP_W - 4; x += 4) {
       if (grid[y * MAP_W + x] !== TERRAIN_CODE.rough) continue;
       let nearOb = false;
       for (let r = 1; r <= 5 && !nearOb; r++) {
@@ -521,12 +512,12 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
     }
   }
 
-  // Pass 2: Dense wooded rough interior (especially lush across bottom apron y > 165!)
+  // Pass 2: Wooded rough fill (denser at bottom apron)
   for (let y = 6; y < MAP_H - 4; y += 6) {
-    for (let x = 5; x < MAP_W - 5; x += 6) {
+    for (let x = 6; x < MAP_W - 6; x += 6) {
       const jx = x + Math.floor((rng() - 0.5) * 4);
       const jy = y + Math.floor((rng() - 0.5) * 4);
-      const density = jy > 165 ? 0.92 : 0.72;
+      const density = jy > 130 ? 0.9 : 0.68;
       if (rng() < density && canPlaceTree(jx, jy, 5)) {
         addTree(jx, jy);
       }

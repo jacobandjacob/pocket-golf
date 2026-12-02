@@ -14,64 +14,24 @@
   <body>
     <div id="app">
       <div id="screen-stage">
-        <canvas id="game-canvas" width="256" height="240" aria-label="NES Golf Game Screen"></canvas>
+        <canvas id="game-canvas" width="192" height="384" aria-label="NES Golf Game Screen"></canvas>
       </div>
-      <div id="deck-divider" aria-hidden="true"></div>
-      <div id="control-deck" role="region" aria-label="Golf Controls">
-        <div class="deck-telemetry-bar">
-          <canvas id="lbl-telemetry" class="px-label" aria-hidden="true"></canvas>
-        </div>
-
-        <div class="deck-row deck-row-adjust">
-          <div class="control-pod pod-aim">
-            <div class="pod-header">
-              <canvas id="lbl-pod-aim" class="px-label" aria-hidden="true"></canvas>
-            </div>
-            <div class="pod-buttons">
-              <button id="btn-aim-left" class="nes-btn" type="button" aria-label="Aim Left">
-                <canvas id="lbl-aim-left" class="px-label" aria-hidden="true"></canvas>
-              </button>
-              <button id="btn-aim-right" class="nes-btn" type="button" aria-label="Aim Right">
-                <canvas id="lbl-aim-right" class="px-label" aria-hidden="true"></canvas>
-              </button>
-            </div>
-          </div>
-
-          <div class="control-pod pod-club">
-            <div class="pod-header">
-              <canvas id="lbl-pod-club" class="px-label" aria-hidden="true"></canvas>
-            </div>
-            <div class="pod-buttons">
-              <button id="btn-club-up" class="nes-btn" type="button" aria-label="Longer Club">
-                <canvas id="lbl-club-up" class="px-label" aria-hidden="true"></canvas>
-              </button>
-              <button id="btn-club-down" class="nes-btn" type="button" aria-label="Shorter Club">
-                <canvas id="lbl-club-down" class="px-label" aria-hidden="true"></canvas>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="swing-bay">
-          <div class="swing-cue-header">
-            <canvas id="lbl-hint" class="px-label" aria-hidden="true"></canvas>
-          </div>
-          <button id="btn-swing" class="nes-btn nes-btn-primary" type="button" aria-label="Swing or Putt">
-            <canvas id="lbl-swing" class="px-label" aria-hidden="true"></canvas>
-          </button>
-        </div>
-
-        <div class="deck-row deck-row-meta">
-          <button id="btn-mute" class="nes-btn nes-btn-mini" type="button" aria-label="Toggle Sound">
-            <canvas id="lbl-mute" class="px-label" aria-hidden="true"></canvas>
-          </button>
-          <div class="meta-badge">
-            <canvas id="lbl-badge" class="px-label" aria-hidden="true"></canvas>
-          </div>
-          <button id="btn-reset" class="nes-btn nes-btn-mini" type="button" aria-label="Restart Round">
-            <canvas id="lbl-reset" class="px-label" aria-hidden="true"></canvas>
-          </button>
-        </div>
+      <div id="control-deck" role="region" aria-label="Club and Utility Bar">
+        <button id="btn-club-down" class="nes-btn nes-btn-icon" type="button" aria-label="Shorter Club">
+          <canvas id="lbl-club-down" class="px-label" aria-hidden="true"></canvas>
+        </button>
+        <button id="btn-club-pill" class="nes-btn nes-btn-club" type="button" aria-label="Selected Club">
+          <canvas id="lbl-club" class="px-label" aria-hidden="true"></canvas>
+        </button>
+        <button id="btn-club-up" class="nes-btn nes-btn-icon" type="button" aria-label="Longer Club">
+          <canvas id="lbl-club-up" class="px-label" aria-hidden="true"></canvas>
+        </button>
+        <button id="btn-mute" class="nes-btn nes-btn-util" type="button" aria-label="Toggle Sound">
+          <canvas id="lbl-mute" class="px-label" aria-hidden="true"></canvas>
+        </button>
+        <button id="btn-reset" class="nes-btn nes-btn-icon" type="button" aria-label="Restart Round">
+          <canvas id="lbl-reset" class="px-label" aria-hidden="true"></canvas>
+        </button>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

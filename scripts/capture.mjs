@@ -5,7 +5,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 
 const ROOT = process.cwd();
-const roundArg = process.argv.find((a) => a.startsWith('--round='))?.split('=')[1] ?? '1';
+const roundArg = process.argv.find((a) => a.startsWith('--round='))?.split('=')[1] ?? 'v2-R1';
 const OUT_DIR = path.join(ROOT, 'captures', `round-${roundArg}`);
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -85,17 +85,12 @@ async function auditMobileLayout(page) {
       };
     });
 
-    const deckChildren = Array.from(deck.children).map((el) => el.getBoundingClientRect());
-    let maxVerticalDeckGapPx = 0;
-    for (let i = 1; i < deckChildren.length; i++) {
-      const gap = Math.round(deckChildren[i].top - deckChildren[i - 1].bottom);
-      if (gap > maxVerticalDeckGapPx) maxVerticalDeckGapPx = gap;
-    }
-
     const hasVerticalOverflow = doc.scrollHeight > window.innerHeight + 1;
     const hasHorizontalOverflow = doc.scrollWidth > window.innerWidth + 1;
     const canvasOccludedByControls = dRect.top < cRect.bottom - 1;
     const allButtonsMeet48 = buttons.every((b) => b.meetsMin48);
+    const canvasHeightSharePct = Number(((cRect.height / window.innerHeight) * 100).toFixed(1));
+    const deckHeightSharePct = Number(((dRect.height / window.innerHeight) * 100).toFixed(1));
 
     return {
       viewport: { width: window.innerWidth, height: window.innerHeight },
@@ -111,7 +106,9 @@ async function auditMobileLayout(page) {
         w: Math.round(dRect.width),
         h: Math.round(dRect.height),
       },
-      maxVerticalDeckGapPx,
+      canvasHeightSharePct,
+      deckHeightSharePct,
+      canvasDominatesViewport: canvasHeightSharePct >= 82,
       hasVerticalOverflow,
       hasHorizontalOverflow,
       canvasOccludedByControls,
@@ -122,7 +119,7 @@ async function auditMobileLayout(page) {
 }
 
 async function run() {
-  const port = 5179;
+  const port = 5181;
   const baseUrl = `http://127.0.0.1:${port}`;
   const server = await startVite(port);
   const execPath = resolveChromiumExecutable();
@@ -149,24 +146,19 @@ async function run() {
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // Capture Hole 2 Tee (anchor apples-to-apples + full mobile)
+    // Capture Hole 2 Tee (full mobile portrait)
     await page.goto(`${baseUrl}/?hole=2&state=tee`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(120);
     await page.screenshot({ path: path.join(OUT_DIR, 'mobile-tee-hole2.png') });
     await page.locator('#game-canvas').screenshot({ path: path.join(OUT_DIR, 'canvas-hole2.png') });
     const mobile390Audit = await auditMobileLayout(page);
 
-    // Contact sheet (canvas crop)
+    // 7-Frame Contact sheet
     await page.goto(`${baseUrl}/?mode=contact-sheet`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(80);
     await page.locator('#game-canvas').screenshot({ path: path.join(OUT_DIR, 'contact-sheet.png') });
 
-    // Debug regions (canvas crop)
-    await page.goto(`${baseUrl}/?hole=2&state=tee&debug=regions`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(80);
-    await page.locator('#game-canvas').screenshot({ path: path.join(OUT_DIR, 'debug-regions.png') });
-
-    // All 3 holes + Flight, Bunker, Putting Green, Scorecard
+    // All 3 holes + Flight (Frame 6 Admire Shot + sky ball!), Bunker, Putting Green, Scorecard
     const states = [
       ['?hole=1&state=tee', 'mobile-hole1.png'],
       ['?hole=3&state=tee', 'mobile-hole3.png'],
@@ -199,21 +191,23 @@ async function run() {
     const mobile360Audit = await auditMobileLayout(compactPage);
     await ctx360.close();
 
-    // 3. Touch Interaction & Deterministic Gameplay Assertions + Frame Timing
+    // 3. Direct Canvas Touch + Bottom Club Bar + Deterministic Physics Assertions
     await page.goto(`${baseUrl}/?hole=1&state=tee`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(80);
 
-    // Touch test: tap AIM right, tap CLUB down, tap SWING to start meter
     const beforeTouch = await page.evaluate(() => window.__golf.getState());
-    await page.locator('#btn-aim-right').tap();
+    const cBox = await page.locator('#game-canvas').boundingBox();
+    // Tap on top-right of the hole map to aim directly via touch!
+    await page.touchscreen.tap(cBox.x + cBox.width * 0.72, cBox.y + cBox.height * 0.25);
     await page.locator('#btn-club-down').tap();
-    await page.locator('#btn-swing').tap();
+    // Tap anywhere on the bottom golfer scene to start 3-click swing!
+    await page.touchscreen.tap(cBox.x + cBox.width * 0.5, cBox.y + cBox.height * 0.76);
     const afterTouch = await page.evaluate(() => window.__golf.getState());
 
     const touchAssertions = {
-      aimChangedOnTap: afterTouch.aimDeg !== beforeTouch.aimDeg,
-      clubChangedOnTap: afterTouch.clubId !== beforeTouch.clubId,
-      meterStartedOnTap: afterTouch.meterPhase === 'power',
+      aimChangedOnMapTap: afterTouch.aimDeg !== beforeTouch.aimDeg,
+      clubChangedOnBarTap: afterTouch.clubId !== beforeTouch.clubId,
+      meterStartedOnSceneTap: afterTouch.meterPhase === 'power',
     };
 
     // Deterministic physics test 1: Straight drive on Hole 1 lands cleanly on fairway
@@ -224,14 +218,17 @@ async function run() {
       const start = window.__golf.getState();
       window.__golf.swing(0.85, 0);
       let s = window.__golf.getState();
+      let sawAdmireFrame = false;
       for (let i = 0; i < 420 && s.inFlight; i++) {
         s = window.__golf.step(1);
+        if (s.golferFrame === 6) sawAdmireFrame = true;
       }
       return {
         startDist: start.distanceToCupMeters,
         endDist: s.distanceToCupMeters,
         endLie: s.lie,
         stroke: s.stroke,
+        sawAdmireFrame,
         inFlight: s.inFlight,
       };
     });
@@ -241,7 +238,7 @@ async function run() {
       window.__golf.loadHole(2);
       window.__golf.setAim(0);
       window.__golf.setClub('1W');
-      window.__golf.swing(0.95, 0);
+      window.__golf.swing(0.92, 0);
       let s = window.__golf.getState();
       let sawWaterBanner = false;
       for (let i = 0; i < 420 && s.inFlight; i++) {
@@ -261,9 +258,8 @@ async function run() {
     await page.waitForTimeout(60);
     const puttDrop = await page.evaluate(() => {
       const before = window.__golf.getState();
-      // Slight aim compensation left of slope, ~42% power for ~8.3m putt
       window.__golf.setAim(before.aimDeg - 3);
-      window.__golf.swing(0.44, 0);
+      window.__golf.swing(0.50, 0);
       let s = window.__golf.getState();
       for (let i = 0; i < 360 && s.inFlight; i++) {
         s = window.__golf.step(1);
@@ -276,7 +272,7 @@ async function run() {
       };
     });
 
-    // Frame step benchmark (120 simulated + rendered frames)
+    // Frame step benchmark
     const perfMs = await page.evaluate(() => {
       window.__golf.loadHole(2);
       const t0 = performance.now();
@@ -315,16 +311,26 @@ async function run() {
         {
           consoleErrors: consoleErrors.length,
           pageErrors: pageErrors.length,
-          mobile390Ok:
-            !mobile390Audit.hasVerticalOverflow &&
-            !mobile390Audit.hasHorizontalOverflow &&
-            !mobile390Audit.canvasOccludedByControls &&
-            mobile390Audit.allButtonsMeet48,
-          mobile360Ok:
-            !mobile360Audit.hasVerticalOverflow &&
-            !mobile360Audit.hasHorizontalOverflow &&
-            !mobile360Audit.canvasOccludedByControls &&
-            mobile360Audit.allButtonsMeet48,
+          mobile390: {
+            ok:
+              !mobile390Audit.hasVerticalOverflow &&
+              !mobile390Audit.hasHorizontalOverflow &&
+              !mobile390Audit.canvasOccludedByControls &&
+              mobile390Audit.allButtonsMeet48 &&
+              mobile390Audit.canvasDominatesViewport,
+            canvasHeightSharePct: mobile390Audit.canvasHeightSharePct,
+            deckHeightSharePct: mobile390Audit.deckHeightSharePct,
+          },
+          mobile360: {
+            ok:
+              !mobile360Audit.hasVerticalOverflow &&
+              !mobile360Audit.hasHorizontalOverflow &&
+              !mobile360Audit.canvasOccludedByControls &&
+              mobile360Audit.allButtonsMeet48 &&
+              mobile360Audit.canvasDominatesViewport,
+            canvasHeightSharePct: mobile360Audit.canvasHeightSharePct,
+            deckHeightSharePct: mobile360Audit.deckHeightSharePct,
+          },
           touchAssertions,
           hole1Drive,
           hole2Water,
