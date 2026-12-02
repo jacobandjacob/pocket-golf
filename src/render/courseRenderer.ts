@@ -140,17 +140,17 @@ function renderHud(fb: PixelBuffer, state: RenderState): void {
   // Compact wind indicator tucked cleanly in right half of top HUD
   const windSpd = Math.round(Math.hypot(state.hole.def.wind.x, state.hole.def.wind.y));
   const wArrow = windArrowGlyph(state.hole.def.wind.x, state.hole.def.wind.y);
-  drawText(fb, `W${windSpd}${wArrow}`, 78, 36, 'SKY_BLUE', 8);
+  drawText(fb, `W${windSpd}m${wArrow}`, 72, 36, 'SKY_BLUE', 8);
 
   // Middle labels
   drawText(fb, 'SHOT', 12, 50, 'WHITE', 8);
   drawText(fb, 'SCORE', 66, 50, 'WHITE', 8);
 
-  // Bottom live counters: "1·<shot>  ±0  <total>"
+  // Bottom live counters: "1 · <shot>  ±0  <total>" (spacious match to anchor!)
   const relPar = state.totalScore - state.totalParSoFar;
-  drawText(fb, `1·${state.stroke}`, 12, 69, 'WHITE', 8);
-  drawText(fb, formatRelPar(relPar), 50, 69, 'WHITE', 8);
-  drawText(fb, `${state.totalScore}`, 90, 69, 'WHITE', 8);
+  drawText(fb, `1 · ${state.stroke}`, 12, 69, 'WHITE', 7);
+  drawText(fb, formatRelPar(relPar), 56, 69, 'WHITE', 8);
+  drawText(fb, `${state.totalScore}`, 92, 69, 'WHITE', 8);
 }
 
 function renderSwingViewport(fb: PixelBuffer, state: RenderState): void {
@@ -195,14 +195,14 @@ function renderSwingViewport(fb: PixelBuffer, state: RenderState): void {
     fb.fillRect(89, 138, 4, 2, 'FLAG_RED');
   }
 
-  // Draw chunky 8-bit golfer anchored on ground y=188
-  const golferBaseX = 46;
-  drawGolfer(fb, golferBaseX, 188, state.golferFrame, state.isPuttingView);
+  // Draw chunky 8-bit golfer anchored on ground y=189
+  const golferBaseX = 48;
+  drawGolfer(fb, golferBaseX, 189, state.golferFrame, state.isPuttingView);
 
   // Ball on ground (if not already flying away)
   if (!state.ball.inFlight) {
-    const bx = golferBaseX + 26;
-    const by = 185;
+    const bx = golferBaseX + 21;
+    const by = 186;
     fb.fillRect(bx, by, 3, 2, 'WHITE');
     fb.setPixel(bx + 1, by + 2, 'VOID');
   }
@@ -321,16 +321,15 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
     }
   }
 
-  // 2. Subtle white water shimmer dots (like the 2-3 shoreline sparkles in anchor!)
-  const shimmerOffset = (state.frameCount >> 5) & 1;
-  for (let y = 6; y < MAP_H - 6; y += 19) {
-    for (let x = 6; x < MAP_W - 6; x += 23) {
-      if (
-        grid[y * MAP_W + x] === 6 &&
-        grid[y * MAP_W + (x + 2)] === 6 &&
-        grid[(y + 1) * MAP_W + x] === 6
-      ) {
-        fb.setPixel(MAP_OFFSET_X + x + shimmerOffset, MAP_OFFSET_Y + y, 'WHITE');
+  // 2. Authentic NES clustered white shoreline sparkles (strictly hugging eastern/lower water shore, zero grid dots!)
+  const shimmerPhase = (state.frameCount >> 5) & 1;
+  for (let y = 4; y < MAP_H - 4; y++) {
+    for (let x = 4; x < MAP_W - 4; x++) {
+      if (grid[y * MAP_W + x] !== 6) continue;
+      // Right-hand shore ripple cluster (2px inside eastern shoreline, matching anchor!)
+      const nearEastShore = grid[y * MAP_W + (x + 2)] !== 6 && grid[y * MAP_W + (x + 1)] === 6;
+      if (nearEastShore && (y % 17 === 0 || y % 17 === 3)) {
+        fb.setPixel(MAP_OFFSET_X + x - shimmerPhase, MAP_OFFSET_Y + y, 'WHITE');
       }
     }
   }
@@ -555,7 +554,7 @@ function renderContactSheet(fb: PixelBuffer): void {
   drawTextCentered(fb, 'CONTACT SHEET 256X240', 128, 4, 'GOLD', 8);
   fb.fillRect(4, 14, 248, 1, 'HUD_BLUE');
 
-  // Row 1: 5 Golfer Swing Frames side by side (y=18..94)
+  // Row 1: 5 Golfer Swing Frames side by side (y=18..94) — strictly inside 46x62 cells!
   for (let i = 0; i < 5; i++) {
     const bx = 5 + i * 50;
     const by = 18;
@@ -565,17 +564,18 @@ function renderContactSheet(fb: PixelBuffer): void {
     fb.fillRect(bx, by + 36, bw, 16, 'FAIRWAY');
     fb.fillRect(bx, by + 52, bw, 10, 'DARK_GREEN');
     fb.strokeRect(bx, by, bw, bh, 'HUD_BLUE');
-    drawGolfer(fb, bx + 18, by + 59, i as SwingFrame, false);
-    // Ball for context
+    drawGolfer(fb, bx + 19, by + 59, i as SwingFrame, false);
+    // Ball for context (strictly inside right margin!)
     if (i <= 3) {
-      fb.fillRect(bx + 41, by + 56, 3, 2, 'WHITE');
+      fb.fillRect(bx + 40, by + 56, 3, 2, 'WHITE');
     }
     drawText(fb, `${i}:${SWING_FRAME_NAMES[i].slice(0, 4)}`, bx + 1, by + 65, 'WHITE', 7);
   }
 
   // Row 2: Tiles, Sprites & Swatches (y=96..158)
   fb.fillRect(4, 96, 248, 1, 'HUD_BLUE');
-  drawText(fb, 'TILES & PALETTE', 8, 100, 'SKY_BLUE', 8);
+  drawText(fb, 'TILES', 8, 100, 'SKY_BLUE', 8);
+  drawText(fb, 'PALETTE', 170, 100, 'SKY_BLUE', 8);
 
   // Tile previews
   // Fairway + Trees

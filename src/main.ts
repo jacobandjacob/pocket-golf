@@ -1,6 +1,8 @@
 import './style.css';
 import { ClubId } from './data/clubs';
 import { GolfEngine, PublicGolfState } from './game/engine';
+import { renderPixelTextToCanvas } from './render/font8x8';
+import { PALETTE } from './render/palette';
 import { NES_HEIGHT, NES_WIDTH } from './render/pixelBuffer';
 import { FIXED_DT } from './sim/physics';
 
@@ -15,51 +17,100 @@ const btnClubDown = document.getElementById('btn-club-down') as HTMLButtonElemen
 const btnSwing = document.getElementById('btn-swing') as HTMLButtonElement;
 const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
-const deckHint = document.getElementById('deck-hint') as HTMLSpanElement;
+
+// Pixel-art bitmap label canvases (ZERO anti-aliased system fonts on mobile deck!)
+const lblHint = document.getElementById('lbl-hint') as HTMLCanvasElement;
+const lblPodAim = document.getElementById('lbl-pod-aim') as HTMLCanvasElement;
+const lblPodClub = document.getElementById('lbl-pod-club') as HTMLCanvasElement;
+const lblAimLeft = document.getElementById('lbl-aim-left') as HTMLCanvasElement;
+const lblAimRight = document.getElementById('lbl-aim-right') as HTMLCanvasElement;
+const lblClubUp = document.getElementById('lbl-club-up') as HTMLCanvasElement;
+const lblClubDown = document.getElementById('lbl-club-down') as HTMLCanvasElement;
+const lblSwing = document.getElementById('lbl-swing') as HTMLCanvasElement;
+const lblMute = document.getElementById('lbl-mute') as HTMLCanvasElement;
+const lblBadge = document.getElementById('lbl-badge') as HTMLCanvasElement;
+const lblReset = document.getElementById('lbl-reset') as HTMLCanvasElement;
+
+const ARROW_ACCENTS: Record<string, string> = {
+  '◀': PALETTE.SKY_BLUE,
+  '▶': PALETTE.SKY_BLUE,
+  '▲': PALETTE.SKY_BLUE,
+  '▼': PALETTE.SKY_BLUE,
+};
+
+// Render static crisp 8-bit labels once
+renderPixelTextToCanvas(lblPodAim, 'AIM', PALETTE.SKY_BLUE, 1);
+renderPixelTextToCanvas(lblPodClub, 'CLUB', PALETTE.SKY_BLUE, 1);
+renderPixelTextToCanvas(lblAimLeft, '◀', PALETTE.SKY_BLUE, 2, ARROW_ACCENTS);
+renderPixelTextToCanvas(lblAimRight, '▶', PALETTE.SKY_BLUE, 2, ARROW_ACCENTS);
+renderPixelTextToCanvas(lblClubUp, '▲', PALETTE.SKY_BLUE, 2, ARROW_ACCENTS);
+renderPixelTextToCanvas(lblClubDown, '▼', PALETTE.SKY_BLUE, 2, ARROW_ACCENTS);
+renderPixelTextToCanvas(lblBadge, 'NES GOLF', PALETTE.HUD_BLUE, 1);
+renderPixelTextToCanvas(lblReset, 'RESET', PALETTE.WHITE, 1);
+
+let lastHintKey = '';
+let lastSwingKey = '';
+let lastMuteKey = '';
 
 function syncDeckUi(state: PublicGolfState): void {
-  btnMute.textContent = state.muted ? 'SND OFF' : 'SND ON';
+  const muteText = state.muted ? 'SND OFF' : 'SND ON';
+  if (muteText !== lastMuteKey) {
+    lastMuteKey = muteText;
+    renderPixelTextToCanvas(lblMute, muteText, state.muted ? PALETTE.FLAG_RED : PALETTE.WHITE, 1);
+  }
+
   btnClubUp.disabled = state.isPuttingView || state.mode !== 'play';
   btnClubDown.disabled = state.isPuttingView || state.mode !== 'play';
 
+  let swingText = 'SWING';
+  let swingColor: string = PALETTE.WHITE;
+  let hintText = '1 START · 2 PWR · 3 SNAP';
+  let hintColor: string = PALETTE.SKY_BLUE;
+  let activeMeter = false;
+
   if (state.mode === 'scorecard') {
-    btnSwing.textContent = 'PLAY AGAIN';
-    btnSwing.classList.remove('is-active-meter');
-    deckHint.textContent = '3-HOLE ROUND COMPLETE';
-    return;
-  }
-
-  if (state.bannerText && !state.inFlight && state.meterPhase === 'idle') {
-    btnSwing.textContent = 'CONTINUE';
-    btnSwing.classList.remove('is-active-meter');
-    deckHint.textContent = state.bannerText;
-    return;
-  }
-
-  if (state.inFlight) {
-    btnSwing.textContent = 'IN FLIGHT...';
-    btnSwing.classList.remove('is-active-meter');
-    deckHint.textContent = `${state.distanceToCupMeters}M TO PIN`;
-    return;
-  }
-
-  if (state.meterPhase === 'idle') {
-    btnSwing.textContent = state.isPuttingView ? 'PUTT' : 'SWING';
-    btnSwing.classList.remove('is-active-meter');
-    deckHint.textContent = state.isPuttingView
-      ? 'TAP PUTT: 1 START · 2 POWER'
-      : 'TAP SWING: 1 START · 2 PWR · 3 SNAP';
+    swingText = 'PLAY AGAIN';
+    swingColor = PALETTE.GOLD;
+    hintText = 'ROUND COMPLETE';
+  } else if (state.bannerText && !state.inFlight && state.meterPhase === 'idle') {
+    swingText = 'CONTINUE';
+    swingColor = PALETTE.GOLD;
+    hintText = state.bannerText;
+    hintColor = PALETTE.GOLD;
+  } else if (state.inFlight) {
+    swingText = 'IN FLIGHT';
+    swingColor = PALETTE.SKY_BLUE;
+    hintText = `${Math.round(state.distanceToCupMeters)}m TO PIN`;
+  } else if (state.meterPhase === 'idle') {
+    swingText = state.isPuttingView ? 'PUTT' : 'SWING';
+    hintText = state.isPuttingView ? '1 START · 2 LOCK PUTT' : '1 START · 2 PWR · 3 SNAP';
   } else if (state.meterPhase === 'power') {
-    btnSwing.textContent = state.isPuttingView ? 'HIT PUTT!' : 'SET POWER!';
-    btnSwing.classList.add('is-active-meter');
-    deckHint.textContent = state.isPuttingView ? 'LOCK PUTT STRENGTH' : 'LOCK POWER NOW';
+    swingText = state.isPuttingView ? 'HIT PUTT!' : 'LOCK POWER';
+    swingColor = PALETTE.GOLD;
+    hintText = state.isPuttingView ? 'TAP FOR PUTT STRENGTH' : 'TAP TO LOCK POWER';
+    hintColor = PALETTE.GOLD;
+    activeMeter = true;
   } else if (state.meterPhase === 'accuracy') {
-    btnSwing.textContent = 'SNAP NOW!';
-    btnSwing.classList.add('is-active-meter');
-    deckHint.textContent = 'HIT WHITE MARKER FOR STRAIGHT';
-  } else {
-    btnSwing.textContent = 'SWING';
-    btnSwing.classList.remove('is-active-meter');
+    swingText = 'SNAP NOW!';
+    swingColor = PALETTE.GOLD;
+    hintText = 'HIT WHITE MARKER';
+    hintColor = PALETTE.GOLD;
+    activeMeter = true;
+  }
+
+  btnSwing.classList.toggle('is-active-meter', activeMeter);
+
+  const swingKey = `${swingText}|${swingColor}`;
+  if (swingKey !== lastSwingKey) {
+    lastSwingKey = swingKey;
+    renderPixelTextToCanvas(lblSwing, swingText, swingColor, 2);
+  }
+
+  const hintKey = `${hintText}|${hintColor}`;
+  if (hintKey !== lastHintKey) {
+    lastHintKey = hintKey;
+    // Scale 1 keeps 24-char hints ~192px wide -> strictly single-line on both 390px and 360px phones!
+    renderPixelTextToCanvas(lblHint, hintText, hintColor, 1);
   }
 }
 

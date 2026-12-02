@@ -2,7 +2,7 @@ import { ColorKey } from './palette';
 import { PixelBuffer } from './pixelBuffer';
 
 // Authentic chunky 8x8 NES Golf bitmap glyphs (7x7 active in an 8x8 cell).
-// Bold 2px vertical stems matching "STROKE PLAY", "OUT 2", "361m", "PAR 4", "CLUB 1W".
+// Matches "STROKE PLAY", "OUT 2", "361m", "PAR 4", "SHOT", "SCORE", "CLUB 1W" in refs/nes-golf-anchor.png.
 const GLYPHS: Record<string, readonly string[]> = {
   ' ': ['.......', '.......', '.......', '.......', '.......', '.......', '.......'],
   A: ['.#####.', '##...##', '##...##', '#######', '##...##', '##...##', '##...##'],
@@ -27,12 +27,13 @@ const GLYPHS: Record<string, readonly string[]> = {
   T: ['#######', '...##..', '...##..', '...##..', '...##..', '...##..', '...##..'],
   U: ['##...##', '##...##', '##...##', '##...##', '##...##', '##...##', '.#####.'],
   V: ['##...##', '##...##', '##...##', '##...##', '.##.##.', '..###..', '...#...'],
-  W: ['##...##', '##...##', '##...##', '##.#.##', '#######', '###.###', '##...##'],
+  W: ['##...##', '##...##', '##...##', '##.#.##', '##.#.##', '###.###', '.##.##.'],
   X: ['##...##', '.##.##.', '..###..', '...#...', '..###..', '.##.##.', '##...##'],
   Y: ['##...##', '.##.##.', '..###..', '...##..', '...##..', '...##..', '...##..'],
   Z: ['#######', '....##.', '...##..', '..##...', '.##....', '##.....', '#######'],
   m: ['.......', '.......', '##.##..', '#######', '##.#.##', '##.#.##', '##.#.##'],
-  '0': ['.#####.', '##..###', '##.###.', '####.##', '###..##', '##...##', '.#####.'],
+  // Clean open NES "0" matching refs/nes-golf-anchor.png (no diagonal slash)
+  '0': ['.#####.', '##...##', '##...##', '##...##', '##...##', '##...##', '.#####.'],
   '1': ['..###..', '.####..', '...##..', '...##..', '...##..', '...##..', '.######'],
   '2': ['.#####.', '##...##', '....##.', '..###..', '.##....', '##.....', '#######'],
   '3': ['.#####.', '##...##', '.....##', '..####.', '.....##', '##...##', '.#####.'],
@@ -51,6 +52,10 @@ const GLYPHS: Record<string, readonly string[]> = {
   '/': ['.....##', '....##.', '...##..', '..##...', '.##....', '##.....', '.......'],
   '!': ['..###..', '..###..', '..###..', '..##...', '.......', '..##...', '..##...'],
   '?': ['.#####.', '##...##', '....##.', '...##..', '...##..', '.......', '...##..'],
+  '◀': ['....#..', '...##..', '..###..', '.####..', '..###..', '...##..', '....#..'],
+  '▶': ['..#....', '..##...', '..###..', '..####.', '..###..', '..##...', '..#....'],
+  '▲': ['.......', '...#...', '..###..', '.#####.', '#######', '.......', '.......'],
+  '▼': ['.......', '#######', '.#####.', '..###..', '...#...', '.......', '.......'],
   '↑': ['...#...', '..###..', '.#####.', '...#...', '...#...', '...#...', '...#...'],
   '↓': ['...#...', '...#...', '...#...', '...#...', '.#####.', '..###..', '...#...'],
   '←': ['.......', '..#....', '.##....', '#######', '.##....', '..#....', '.......'],
@@ -103,9 +108,49 @@ export function drawTextCentered(
   drawText(fb, text, Math.round(centerX - w / 2), y, color, spacing);
 }
 
+/**
+ * Renders crisp 1-bit pixel bitmap text directly onto a small UI <canvas>
+ * so mobile deck buttons have ZERO anti-aliased system fonts!
+ */
+export function renderPixelTextToCanvas(
+  canvas: HTMLCanvasElement,
+  text: string,
+  colorHex: string,
+  scale = 2,
+  accentChars?: Record<string, string>,
+): void {
+  const spacing = 8;
+  const logicalW = Math.max(8, measureText(text, spacing));
+  const logicalH = 7;
+  canvas.width = logicalW * scale;
+  canvas.height = logicalH * scale;
+  canvas.style.width = `${logicalW * scale}px`;
+  canvas.style.height = `${logicalH * scale}px`;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  let cursorX = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const glyph = GLYPHS[ch] ?? GLYPHS[ch.toUpperCase()] ?? GLYPHS[' '];
+    ctx.fillStyle = accentChars?.[ch] ?? colorHex;
+    for (let row = 0; row < glyph.length; row++) {
+      const line = glyph[row];
+      for (let col = 0; col < line.length; col++) {
+        if (line[col] === '#') {
+          ctx.fillRect((cursorX + col) * scale, row * scale, scale, scale);
+        }
+      }
+    }
+    cursorX += spacing;
+  }
+}
+
 export const ALL_FONT_SAMPLE_ROWS = [
   'ABCDEFGHIJKLM',
   'NOPQRSTUVWXYZ',
   '0123456789m±·',
-  '+-:/!?↑↗→↘↓↙←↖',
+  '+-:/!?◀▶▲▼↑↗→↓',
 ];

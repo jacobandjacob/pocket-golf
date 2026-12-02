@@ -123,7 +123,7 @@ export class GolfEngine {
       this.ball = createInitialBall(this.hole);
       this.stroke = 0;
       this.clubId = this.hole.def.par === 3 ? '5I' : '1W';
-      this.aimTowardsCup();
+      this.aimDeg = this.hole.def.defaultTeeAimDeg ?? this.computeAimToCup();
       this.meterPhase = 'idle';
       this.golferFrame = 0;
       this.bannerText = null;
@@ -140,16 +140,24 @@ export class GolfEngine {
       this.lockedAccTick = METER_SWEET_LEFT;
       this.step(42);
     } else if (stateParam === 'bunker') {
-      const b = this.hole.def.bunkerShapes[2] ?? this.hole.def.bunkerShapes[0];
-      if (b) {
-        this.ball = createInitialBall(this.hole);
-        this.ball.x = b.cx;
-        this.ball.y = b.cy;
-        this.ball.lie = 'bunker';
-        this.stroke = 1;
-        this.clubId = 'SW';
-        this.aimTowardsCup();
+      let bx = 85;
+      let by = 112;
+      if (this.hole.def.bunkerPolygons && this.hole.def.bunkerPolygons.length > 0) {
+        const poly = this.hole.def.bunkerPolygons[this.hole.def.bunkerPolygons.length - 1];
+        bx = Math.round(poly.reduce((s, p) => s + p.x, 0) / poly.length);
+        by = Math.round(poly.reduce((s, p) => s + p.y, 0) / poly.length);
+      } else if (this.hole.def.bunkerShapes && this.hole.def.bunkerShapes.length > 0) {
+        const b = this.hole.def.bunkerShapes[0];
+        bx = b.cx;
+        by = b.cy;
       }
+      this.ball = createInitialBall(this.hole);
+      this.ball.x = bx;
+      this.ball.y = by;
+      this.ball.lie = 'bunker';
+      this.stroke = 1;
+      this.clubId = 'SW';
+      this.aimTowardsCup();
     } else if (stateParam === 'green') {
       this.ball = createInitialBall(this.hole);
       this.ball.x = this.hole.def.cup.x + 6;
@@ -181,7 +189,7 @@ export class GolfEngine {
     this.golferFrame = 0;
     this.pendingNextHole = false;
     this.clubId = recommendClub(this.hole.def.distanceMeters, 'tee');
-    this.aimTowardsCup();
+    this.aimDeg = this.hole.def.defaultTeeAimDeg ?? this.computeAimToCup();
     if (showBanner) {
       this.showBanner(`${this.hole.def.label}  PAR ${this.hole.def.par}`, `${this.hole.def.distanceMeters}m`, 1.4);
     } else {
@@ -200,12 +208,16 @@ export class GolfEngine {
     this.loadHole(1, true);
   }
 
-  private aimTowardsCup(): void {
+  private computeAimToCup(): number {
     const dx = this.hole.def.cup.x - this.ball.x;
     const dy = this.hole.def.cup.y - this.ball.y;
     // 0 deg = up (0, -1), +90 = right (+1, 0)
     const rad = Math.atan2(dx, -dy);
-    this.aimDeg = Math.round((rad * 180) / Math.PI);
+    return Math.round((rad * 180) / Math.PI);
+  }
+
+  private aimTowardsCup(): void {
+    this.aimDeg = this.computeAimToCup();
   }
 
   get isPuttingView(): boolean {

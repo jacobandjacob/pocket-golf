@@ -3,7 +3,7 @@
 > **Compaction Rule:** Every subagent MUST read this file on startup. The coordinator MUST update this file after every phase and critique round.
 
 ## Current Phase
-- **Active:** Phase 1–2 (Research & Locked Art Bible) → moving to Phase 3 (Scaffold + Visual Capture Harness)
+- **Active:** Stage A Round 2 (Fixing Top 3 Visual & Mobile Ergonomics P0/P1s from Critic Round A1)
 
 ## Locked Decisions
 - **Visual Anchor:** `refs/nes-golf-anchor.png` (1984 NES *Golf*, Hole 2 Tee composition)
@@ -34,10 +34,15 @@
 ## Round-by-Round Critic Scorecard
 | Stage / Round | Layout vs. Anchor | Palette & Crispness | Sprites & Map | Mobile Ergonomics | Gameplay & Hygiene | P0 | P1 | P2 | Verdict |
 | :--- | :---: | :---: | :---: | :---: | :---: | :-: | :-: | :-: | :--- |
-| *(pending Stage A Round 1)* | - | - | - | - | - | - | - | - | - |
+| **Stage A — R1** | 3 / 5 | 3 / 5 | 2 / 5 | 3 / 5 | *(Stage B)* | 1 | 5 | 5 | **ITERATE** |
 
 ## Open P0 / P1 Issues
-- None yet (pre-build).
+- **P0 #1:** Clipped/broken golfer swing frames on `contact-sheet.png` (Frame 1 left overflow, Frame 3 right overflow & too similar to Frame 0, Frame 2 club crosses face).
+- **P1 #1:** Stiff "brick-man" golfer silhouette vs. hunched bent-knee anchor golfer.
+- **P1 #2:** Stacked-circle Hole 2 map with bare circular edges, pinched bottom (should extend to bottom-right forest), 4-dot grid lake shimmer, oval right bunker.
+- **P1 #3:** Anti-aliased system fonts on mobile control deck violate `docs/art-bible.md`.
+- **P1 #4:** ~125px dead black voids strand `AIM`/`CLUB` mid-screen on `390×844`; footer hint orphan-wraps on `360×640`.
+- **P1 #5:** Non-integer canvas scaling (`378×354`) warps 1px pixel strokes on `390×844` (snap to `384×360` = exact `3×` physical px on 2× DPR).
 
 ## Tabu Log (Tried → Caused → Reverted)
 - *(Empty — record every reverted experiment here so fresh subagents never repeat dead ends.)*
