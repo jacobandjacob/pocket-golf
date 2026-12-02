@@ -3,7 +3,7 @@
 > **Compaction Rule:** Every subagent MUST read this file on startup. The coordinator MUST update this file after every phase and critique round.
 
 ## Current Phase
-- **Active:** Stage B Round 2 (Fixing final P1 UI state-sync bug in `GolfEngine.stepOneFrame()` from Critic Round B1)
+- **Complete:** Stage B Round 2 **PASS** — All 5 rubric dimensions **5 / 5**, `P0 = 0`, `P1 = 0`, zero regressions. Ready to ship & extend in v2!
 
 ## Locked Decisions
 - **Visual Anchor:** `refs/nes-golf-anchor.png` (1984 NES *Golf*, Hole 2 Tee composition)
@@ -37,9 +37,16 @@
 | **Stage A — R1** | 3 / 5 | 3 / 5 | 2 / 5 | 3 / 5 | *(Stage B)* | 1 | 5 | 5 | **ITERATE** |
 | **Stage A — R2** | 5 / 5 | 5 / 5 | 4 / 5 | 3 / 5 | *(Stage B)* | 0 | 1 | 4 | **ITERATE → Stage B** |
 | **Stage B — R1** | 5 / 5 | 5 / 5 | 5 / 5 | 5 / 5 | 4 / 5 | 0 | 1 | 3 | **ITERATE** |
+| **Stage B — R2** | **5 / 5** | **5 / 5** | **5 / 5** | **5 / 5** | **5 / 5** | **0** | **0** | 2 | **PASS** |
 
 ## Open P0 / P1 Issues
-- **Stage B P1 #1:** Mobile deck desyncs from `GolfEngine.stepOneFrame()` during ball flight (HUD shows `243m`, deck shows `288m TO PIN`) and on 100% power auto-lock (`meterPos <= 0` → `accuracy` never emits `this.emitUi()`).
+- None (`P0 = 0`, `P1 = 0`).
+
+## Final Verification Summary
+- `npm run build` (`tsc --noEmit && vite build`): PASS (`16.38 kB` gzipped JS, `1.23 kB` gzipped CSS, zero runtime dependencies)
+- `npm run capture -- --round=B2`: `0` console/page errors, `0.65ms` avg frame (`~1538 FPS` headroom)
+- Mobile `390×844` & `360×640`: zero overflow, zero canvas occlusion, all 7 buttons `≥ 48×48px`, `maxVerticalDeckGapPx` = `14px` / `8px`
+- Deterministic gameplay assertions: Hole 1 fairway drive (`315.9m → 103.5m`), Hole 2 water hazard (`+1` penalty & drop), Green putt drop (`8.3m → 0m`, `BIRDIE!`)
 
 ## Tabu Log (Tried → Caused → Reverted)
 - *(Empty — record every reverted experiment here so fresh subagents never repeat dead ends.)*
