@@ -538,6 +538,12 @@ export function sampleTerrain(hole: RasterizedHole, x: number, y: number): Terra
   return CODE_TO_TERRAIN[hole.grid[iy * MAP_W + ix]];
 }
 
+export const METERS_TO_YARDS = 1.09361;
+
+export function metersToYards(meters: number): number {
+  return Math.round(meters * METERS_TO_YARDS);
+}
+
 export function distanceMeters(hole: RasterizedHole, a: Vec2, b: Vec2): number {
   const dx = a.x - b.x;
   const dy = a.y - b.y;

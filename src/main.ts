@@ -1,5 +1,6 @@
 import './style.css';
 import { ClubId, getClubById } from './data/clubs';
+import { metersToYards } from './data/holes';
 import { GolfEngine, PublicGolfState } from './game/engine';
 import { renderPixelTextToCanvas } from './render/font8x8';
 import { PALETTE } from './render/palette';
@@ -46,6 +47,7 @@ function syncDeckUi(state: PublicGolfState): void {
   }
 
   const club = getClubById(state.clubId);
+  const clubYards = metersToYards(club.maxTotalMeters);
   const clubText =
     state.mode === 'scorecard'
       ? 'REPLAY'
@@ -53,7 +55,7 @@ function syncDeckUi(state: PublicGolfState): void {
         ? state.holeNumber < 3
           ? 'NEXT HOLE'
           : 'SCORECARD'
-        : `${club.id} ${club.maxTotalMeters}m`;
+        : `${club.id} ${clubYards}y`;
   const clubCol =
     state.mode === 'scorecard' || state.isHoled
       ? PALETTE.GOLD
@@ -112,25 +114,9 @@ bindTapButton(btnReset, () => {
   engine.restartRound();
 });
 
-// Direct canvas touch interaction:
-// - Top half: tap or drag anywhere on the hole to aim; hold corner ◀/▶ chips for fine aim!
-// - Bottom half: tap anywhere on the sunny golfer scene for instant 3-click swing!
-let activeDragMode: 'none' | 'aim-drag' | 'aim-left' | 'aim-right' = 'none';
-let holdDelay: number | null = null;
-let holdRepeat: number | null = null;
-
-function stopCanvasHold(): void {
-  activeDragMode = 'none';
-  if (holdDelay !== null) {
-    window.clearTimeout(holdDelay);
-    holdDelay = null;
-  }
-  if (holdRepeat !== null) {
-    window.clearInterval(holdRepeat);
-    holdRepeat = null;
-  }
-}
-
+// Direct canvas touch interaction (pure crisp taps, zero fast drag!):
+// - Top half: tap left side nudges aim left, tap right side nudges aim right!
+// - Bottom half (or anywhere during active swing): tap drives 3-click swing!
 function getCanvasCoords(e: PointerEvent): { x: number; y: number } {
   const rect = canvas.getBoundingClientRect();
   return {
@@ -143,28 +129,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!e.isPrimary) return; // Ignore stray second-finger / palm touches!
   e.preventDefault();
   const { x, y } = getCanvasCoords(e);
-  const res = engine.handleCanvasPointerDown(x, y);
-  if (res === 'aim-left' || res === 'aim-right') {
-    activeDragMode = res;
-    const delta = res === 'aim-left' ? -2 : 2;
-    holdDelay = window.setTimeout(() => {
-      holdRepeat = window.setInterval(() => engine.nudgeAim(delta), 55);
-    }, 170);
-  } else if (res === 'aim-drag') {
-    activeDragMode = 'aim-drag';
-  }
+  engine.handleCanvasPointerDown(x, y);
 });
-
-canvas.addEventListener('pointermove', (e) => {
-  if (activeDragMode !== 'aim-drag') return;
-  e.preventDefault();
-  const { x, y } = getCanvasCoords(e);
-  engine.aimAtCanvasPoint(x, y, false);
-});
-
-canvas.addEventListener('pointerup', stopCanvasHold);
-canvas.addEventListener('pointercancel', stopCanvasHold);
-canvas.addEventListener('pointerleave', stopCanvasHold);
 
 // Full desktop keyboard support
 window.addEventListener('keydown', (e) => {

@@ -4,16 +4,12 @@ import {
   distanceMeters,
   getRasterizedHole,
   HOLE_DEFS,
-  MAP_H,
-  MAP_OFFSET_X,
   MAP_OFFSET_Y,
-  MAP_W,
+  metersToYards,
   RasterizedHole,
   sampleTerrain,
 } from '../data/holes';
 import {
-  AIM_LEFT_BOX,
-  AIM_RIGHT_BOX,
   DIVIDER_Y,
   METER_MAX_POWER_TICK,
   METER_OVERSWING_MAX_TICK,
@@ -25,7 +21,7 @@ import {
 } from '../render/courseRenderer';
 import { SwingFrame } from '../render/golferSprites';
 import { ColorKey } from '../render/palette';
-import { PixelBuffer } from '../render/pixelBuffer';
+import { NES_WIDTH, PixelBuffer } from '../render/pixelBuffer';
 import {
   BallState,
   createInitialBall,
@@ -236,7 +232,11 @@ export class GolfEngine {
     this.clubId = recommendClub(this.hole.def.distanceMeters, 'tee');
     this.aimDeg = this.hole.def.defaultTeeAimDeg ?? this.computeAimToCup();
     if (showBanner) {
-      this.showBanner(`${this.hole.def.label}  PAR ${this.hole.def.par}`, `${this.hole.def.distanceMeters}m`, 1.4);
+      this.showBanner(
+        `${this.hole.def.label}  PAR ${this.hole.def.par}`,
+        `${metersToYards(this.hole.def.distanceMeters)}y`,
+        1.4,
+      );
     } else {
       this.bannerText = null;
       this.bannerSubtext = null;
@@ -317,12 +317,11 @@ export class GolfEngine {
   }
 
   /**
-   * Direct canvas touch handler:
-   * - Scorecard: tap anywhere replays
-   * - Top half (y < DIVIDER_Y): corner ◀/▶ chips nudge aim ±2°, anywhere else aims at touched point!
-   * - Bottom half (y >= DIVIDER_Y): tap anywhere drives the 3-click swing (or 2-click putt)!
+   * Direct canvas touch handler (tap-only aiming, zero fast drag!):
+   * - Scorecard / Active Swing / Banner / Bottom half: drives Tap 1/2/3 swing or continue
+   * - Top half (y < DIVIDER_Y): tap left side nudges aim left, tap right side nudges aim right!
    */
-  handleCanvasPointerDown(canvasX: number, canvasY: number): 'aim-left' | 'aim-right' | 'aim-drag' | 'swing' | 'none' {
+  handleCanvasPointerDown(canvasX: number, canvasY: number): 'aim-left' | 'aim-right' | 'swing' | 'none' {
     this.audio.unlock();
 
     if (this.mode === 'scorecard') {
@@ -348,55 +347,18 @@ export class GolfEngine {
       return 'swing';
     }
 
-    // Top half: check corner fine-aim chips first (generous +6px forgiveness margin)
-    if (!this.ball.inFlight && this.meterPhase === 'idle') {
-      if (
-        canvasX >= AIM_LEFT_BOX.x - 4 &&
-        canvasX <= AIM_LEFT_BOX.x + AIM_LEFT_BOX.w + 6 &&
-        canvasY >= AIM_LEFT_BOX.y - 6 &&
-        canvasY <= AIM_LEFT_BOX.y + AIM_LEFT_BOX.h + 4
-      ) {
-        this.nudgeAim(-2);
+    // Top half: pure tap-left / tap-right aiming (2 deg full swing, 1 deg precision on green!)
+    if (!this.ball.inFlight && this.meterPhase === 'idle' && canvasY >= MAP_OFFSET_Y) {
+      const step = this.isPuttingView ? 1 : 2;
+      if (canvasX < NES_WIDTH / 2) {
+        this.nudgeAim(-step);
         return 'aim-left';
-      }
-      if (
-        canvasX >= AIM_RIGHT_BOX.x - 6 &&
-        canvasX <= AIM_RIGHT_BOX.x + AIM_RIGHT_BOX.w + 4 &&
-        canvasY >= AIM_RIGHT_BOX.y - 6 &&
-        canvasY <= AIM_RIGHT_BOX.y + AIM_RIGHT_BOX.h + 4
-      ) {
-        this.nudgeAim(2);
+      } else {
+        this.nudgeAim(step);
         return 'aim-right';
-      }
-      if (canvasY >= MAP_OFFSET_Y) {
-        this.aimAtCanvasPoint(canvasX, canvasY, true);
-        return 'aim-drag';
       }
     }
     return 'none';
-  }
-
-  aimAtCanvasPoint(canvasX: number, canvasY: number, playSound = false): void {
-    if (this.mode !== 'play' || this.ball.inFlight || this.meterPhase !== 'idle') return;
-    if (canvasY < MAP_OFFSET_Y || canvasY >= DIVIDER_Y) return;
-
-    if (this.isPuttingView) {
-      const vx = 4;
-      const vy = MAP_OFFSET_Y + 4;
-      const gcx = vx + Math.floor((MAP_W - 8) / 2);
-      const gcy = vy + Math.floor((MAP_H - 8) / 2);
-      const gDef = this.hole.def.greenShape;
-      const bx = gcx + (this.ball.x - gDef.cx) * 3.6;
-      const by = gcy + (this.ball.y - gDef.cy) * 3.6;
-      const rad = Math.atan2(canvasX - bx, -(canvasY - by));
-      this.setAim((rad * 180) / Math.PI);
-    } else {
-      const mx = canvasX - MAP_OFFSET_X;
-      const my = canvasY - MAP_OFFSET_Y;
-      const rad = Math.atan2(mx - this.ball.x, -(my - this.ball.y));
-      this.setAim((rad * 180) / Math.PI);
-    }
-    if (playSound) this.audio.playBlip();
   }
 
   setClub(id: ClubId): void {

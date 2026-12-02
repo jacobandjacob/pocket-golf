@@ -5,6 +5,7 @@ import {
   MAP_OFFSET_X,
   MAP_OFFSET_Y,
   MAP_W,
+  metersToYards,
   RasterizedHole,
 } from '../data/holes';
 import { BallState, computeFlatPuttPower, StrikeGrade } from '../sim/physics';
@@ -157,26 +158,28 @@ function renderTopHud(fb: PixelBuffer, state: RenderState): void {
   fb.fillRect(0, 0, NES_WIDTH, HUD_H, 'NAVY');
   fb.fillRect(0, HUD_H - 1, NES_WIDTH, 1, 'SKY_BLUE');
 
-  const remMeters = Math.max(
+  const remYards = Math.max(
     1,
-    Math.round(distanceMeters(state.hole, state.ball, state.hole.def.cup)),
+    metersToYards(distanceMeters(state.hole, state.ball, state.hole.def.cup)),
   );
-  const displayMeters =
-    state.stroke === 0 && !state.ball.inFlight ? state.hole.def.distanceMeters : remMeters;
+  const displayYards =
+    state.stroke === 0 && !state.ball.inFlight
+      ? metersToYards(state.hole.def.distanceMeters)
+      : remYards;
 
-  // Row 1 (y=3): OUT 2 · PAR 4 · 361m
+  // Row 1 (y=3): OUT 2 · PAR 4 · 395y
   drawSmallText(fb, state.hole.def.label, 5, 3, 'WHITE', 6);
   drawSmallTextCentered(fb, `PAR ${state.hole.def.par}`, 96, 3, 'SKY_BLUE', 6);
-  const distStr = `${displayMeters}m`;
+  const distStr = `${displayYards}y`;
   drawSmallText(fb, distStr, NES_WIDTH - 5 - distStr.length * 6, 3, 'GOLD', 6);
 
-  // Row 2 (y=12): SHOT 1 · ±0 · W2m↗
+  // Row 2 (y=12): SHOT 1 · ±0 · W9↗ (wind in mph!)
   drawSmallText(fb, `SHOT ${state.stroke}`, 5, 12, 'WHITE', 6);
   const relPar = state.totalScore - state.totalParSoFar;
   drawSmallTextCentered(fb, formatRelPar(relPar), 96, 12, relPar < 0 ? 'GOLD' : 'WHITE', 6);
-  const windSpd = Math.round(Math.hypot(state.hole.def.wind.x, state.hole.def.wind.y));
+  const windMph = Math.round(Math.hypot(state.hole.def.wind.x, state.hole.def.wind.y) * 2.237);
   const wArrow = windArrowGlyph(state.hole.def.wind.x, state.hole.def.wind.y);
-  const windStr = `W${windSpd}m${wArrow}`;
+  const windStr = `W${windMph}${wArrow}`;
   drawSmallText(fb, windStr, NES_WIDTH - 5 - windStr.length * 6, 12, 'SKY_BLUE', 6);
 }
 
@@ -575,8 +578,8 @@ function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
     text = 'TAP TO CONTINUE';
     col = 'GOLD';
   } else if (state.ball.inFlight) {
-    const rem = Math.max(1, Math.round(distanceMeters(state.hole, state.ball, state.hole.def.cup)));
-    text = `IN FLIGHT · ${rem}m`;
+    const remY = Math.max(1, metersToYards(distanceMeters(state.hole, state.ball, state.hole.def.cup)));
+    text = `IN FLIGHT · ${remY}y`;
     col = 'GOLD';
   } else if (state.meterPhase === 'power') {
     text = state.isPuttingView ? 'TAP 2: HIT PUTT!' : 'TAP 2: STOP BEFORE RED!';
