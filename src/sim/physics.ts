@@ -131,9 +131,9 @@ export function launchBall(
   let spin = clampedAcc * club.curveFactor;
 
   if (club.isPutter) {
-    // Ground-only putt calibrated so power=1.0 rolls ~club.maxTotalMeters on flat green (friction ~0.95)
+    // Ground-only putt calibrated intuitively: power^1.35 * maxTotalMeters on flat green (friction = 0.95)
     // v^2 / (2 * friction) = dist => v = sqrt(2 * 0.95 * dist)
-    const targetDist = club.maxTotalMeters * effectivePower * effectivePower;
+    const targetDist = club.maxTotalMeters * Math.pow(effectivePower, 1.35);
     const speed = Math.sqrt(2 * 0.95 * Math.max(0.4, targetDist));
     vx = dirX * speed;
     vy = dirY * speed;
@@ -261,26 +261,33 @@ export function stepBallPhysics(
 
       const restitution =
         terrain === 'bunker'
-          ? 0.06
+          ? 0.05
           : terrain === 'rough'
-            ? 0.18
+            ? 0.16
             : terrain === 'green'
-              ? 0.25
-              : 0.36;
+              ? 0.22
+              : 0.30;
+
+      // Realistic turf bite on first landing (driver ~20-30m roll, wedges stop fast, sand plugs!)
+      // Subsequent small hops preserve ~68% of rolling speed.
       const horizDamp =
-        terrain === 'bunker'
-          ? 0.22
-          : terrain === 'rough'
-            ? 0.45
-            : terrain === 'green'
-              ? 0.56
-              : 0.65 + club.rollFactor * 0.5;
+        ball.bounces === 0
+          ? terrain === 'bunker'
+            ? 0.04
+            : terrain === 'rough'
+              ? 0.10
+              : terrain === 'green'
+                ? 0.12 + club.rollFactor * 0.22
+                : 0.16 + club.rollFactor * 0.36
+          : terrain === 'bunker'
+            ? 0.25
+            : 0.68;
 
       ball.bounces++;
       events.push({ type: 'bounce', terrain });
-      ball.vx *= Math.min(0.84, horizDamp);
-      ball.vy *= Math.min(0.84, horizDamp);
-      ball.spin *= 0.35;
+      ball.vx *= Math.min(0.75, horizDamp);
+      ball.vy *= Math.min(0.75, horizDamp);
+      ball.spin *= 0.3;
 
       const nextVz = -ball.vz * restitution;
       ball.vz = nextVz > 1.2 ? nextVz : 0;
@@ -332,10 +339,10 @@ export function stepBallPhysics(
       terrain === 'green'
         ? 0.95
         : terrain === 'fairway' || terrain === 'tee'
-          ? 2.2
+          ? 3.1
           : terrain === 'rough'
-            ? 4.8
-            : 8.5; // bunker
+            ? 5.6
+            : 9.0; // bunker
 
     const speed = Math.hypot(ball.vx, ball.vy);
     const decel = friction * dt;

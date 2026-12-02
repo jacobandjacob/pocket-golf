@@ -1,5 +1,5 @@
 import './style.css';
-import { ClubId } from './data/clubs';
+import { ClubId, getClubById } from './data/clubs';
 import { GolfEngine, PublicGolfState } from './game/engine';
 import { renderPixelTextToCanvas } from './render/font8x8';
 import { PALETTE } from './render/palette';
@@ -19,6 +19,7 @@ const btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
 
 // Pixel-art bitmap label canvases (ZERO anti-aliased system fonts on mobile deck!)
+const lblTelemetry = document.getElementById('lbl-telemetry') as HTMLCanvasElement;
 const lblHint = document.getElementById('lbl-hint') as HTMLCanvasElement;
 const lblPodAim = document.getElementById('lbl-pod-aim') as HTMLCanvasElement;
 const lblPodClub = document.getElementById('lbl-pod-club') as HTMLCanvasElement;
@@ -41,13 +42,14 @@ const ARROW_ACCENTS: Record<string, string> = {
 // Render static crisp 8-bit labels once
 renderPixelTextToCanvas(lblPodAim, 'AIM', PALETTE.SKY_BLUE, 1);
 renderPixelTextToCanvas(lblPodClub, 'CLUB', PALETTE.SKY_BLUE, 1);
-renderPixelTextToCanvas(lblAimLeft, '◀', PALETTE.SKY_BLUE, 2, ARROW_ACCENTS);
-renderPixelTextToCanvas(lblAimRight, '▶', PALETTE.SKY_BLUE, 2, ARROW_ACCENTS);
-renderPixelTextToCanvas(lblClubUp, '▲', PALETTE.SKY_BLUE, 2, ARROW_ACCENTS);
-renderPixelTextToCanvas(lblClubDown, '▼', PALETTE.SKY_BLUE, 2, ARROW_ACCENTS);
+renderPixelTextToCanvas(lblAimLeft, '◀', PALETTE.SKY_BLUE, 3, ARROW_ACCENTS);
+renderPixelTextToCanvas(lblAimRight, '▶', PALETTE.SKY_BLUE, 3, ARROW_ACCENTS);
+renderPixelTextToCanvas(lblClubUp, '▲', PALETTE.SKY_BLUE, 3, ARROW_ACCENTS);
+renderPixelTextToCanvas(lblClubDown, '▼', PALETTE.SKY_BLUE, 3, ARROW_ACCENTS);
 renderPixelTextToCanvas(lblBadge, 'NES GOLF', PALETTE.HUD_BLUE, 1);
 renderPixelTextToCanvas(lblReset, 'RESET', PALETTE.WHITE, 1);
 
+let lastTelemetryKey = '';
 let lastHintKey = '';
 let lastSwingKey = '';
 let lastMuteKey = '';
@@ -61,6 +63,22 @@ function syncDeckUi(state: PublicGolfState): void {
 
   btnClubUp.disabled = state.isPuttingView || state.mode !== 'play';
   btnClubDown.disabled = state.isPuttingView || state.mode !== 'play';
+
+  // Live crisp 8-bit telemetry bar (club yardage + aim + lie)
+  const club = getClubById(state.clubId);
+  const aimSign = state.aimDeg > 0 ? `+${state.aimDeg}` : `${state.aimDeg}`;
+  const lieTag = state.lie.toUpperCase();
+  const telemetryText =
+    state.mode === 'scorecard'
+      ? `TOTAL ${state.totalScore} · 3 HOLES`
+      : `${club.id} ${club.maxTotalMeters}m · AIM ${aimSign} · ${lieTag}`;
+  const telemetryColor =
+    state.lie === 'bunker' ? PALETTE.SAND : state.isPuttingView ? PALETTE.FAIRWAY : PALETTE.WHITE;
+  const telemetryKey = `${telemetryText}|${telemetryColor}`;
+  if (telemetryKey !== lastTelemetryKey) {
+    lastTelemetryKey = telemetryKey;
+    renderPixelTextToCanvas(lblTelemetry, telemetryText, telemetryColor, 1);
+  }
 
   let swingText = 'SWING';
   let swingColor: string = PALETTE.WHITE;
@@ -109,7 +127,6 @@ function syncDeckUi(state: PublicGolfState): void {
   const hintKey = `${hintText}|${hintColor}`;
   if (hintKey !== lastHintKey) {
     lastHintKey = hintKey;
-    // Scale 1 keeps 24-char hints ~192px wide -> strictly single-line on both 390px and 360px phones!
     renderPixelTextToCanvas(lblHint, hintText, hintColor, 1);
   }
 }

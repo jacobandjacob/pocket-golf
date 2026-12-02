@@ -3,7 +3,7 @@
 > **Compaction Rule:** Every subagent MUST read this file on startup. The coordinator MUST update this file after every phase and critique round.
 
 ## Current Phase
-- **Active:** Stage A Round 2 (Fixing Top 3 Visual & Mobile Ergonomics P0/P1s from Critic Round A1)
+- **Active:** Stage B Round 1 (Fixing remaining Mobile Deck P1 chasm + full 3-hole physics/putting calibration & gameplay audit)
 
 ## Locked Decisions
 - **Visual Anchor:** `refs/nes-golf-anchor.png` (1984 NES *Golf*, Hole 2 Tee composition)
@@ -35,14 +35,12 @@
 | Stage / Round | Layout vs. Anchor | Palette & Crispness | Sprites & Map | Mobile Ergonomics | Gameplay & Hygiene | P0 | P1 | P2 | Verdict |
 | :--- | :---: | :---: | :---: | :---: | :---: | :-: | :-: | :-: | :--- |
 | **Stage A — R1** | 3 / 5 | 3 / 5 | 2 / 5 | 3 / 5 | *(Stage B)* | 1 | 5 | 5 | **ITERATE** |
+| **Stage A — R2** | 5 / 5 | 5 / 5 | 4 / 5 | 3 / 5 | *(Stage B)* | 0 | 1 | 4 | **ITERATE → Stage B** |
 
 ## Open P0 / P1 Issues
-- **P0 #1:** Clipped/broken golfer swing frames on `contact-sheet.png` (Frame 1 left overflow, Frame 3 right overflow & too similar to Frame 0, Frame 2 club crosses face).
-- **P1 #1:** Stiff "brick-man" golfer silhouette vs. hunched bent-knee anchor golfer.
-- **P1 #2:** Stacked-circle Hole 2 map with bare circular edges, pinched bottom (should extend to bottom-right forest), 4-dot grid lake shimmer, oval right bunker.
-- **P1 #3:** Anti-aliased system fonts on mobile control deck violate `docs/art-bible.md`.
-- **P1 #4:** ~125px dead black voids strand `AIM`/`CLUB` mid-screen on `390×844`; footer hint orphan-wraps on `360×640`.
-- **P1 #5:** Non-integer canvas scaling (`378×354`) warps 1px pixel strokes on `390×844` (snap to `384×360` = exact `3×` physical px on 2× DPR).
+- **Stage A P1 #1 (carry into Stage B R1):** ~188px (`390×844`) / ~99px (`360×640`) dead black chasm between top cue strip and thumb buttons.
+- **Stage B Physics #1:** Post-bounce horizontal speed damping too high (`0.77` → 960m roll causing Hole 1 drive OB); calibrate realistic 20–30m driver roll + bunker plug.
+- **Stage B Physics #2:** Calibrate putting gauge curve & green slope so measured putts drop cleanly into cup.
 
 ## Tabu Log (Tried → Caused → Reverted)
 - *(Empty — record every reverted experiment here so fresh subagents never repeat dead ends.)*

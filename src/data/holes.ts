@@ -167,8 +167,8 @@ export const HOLE_DEFS: readonly HoleDef[] = [
         { x: 86, y: 42 },
         { x: 90, y: 94 },
         { x: 86, y: 148 },
-        { x: 84, y: 184 },
-        { x: 44, y: 184 },
+        { x: 84, y: 196 },
+        { x: 44, y: 196 },
         { x: 42, y: 146 },
         { x: 38, y: 96 },
       ],
@@ -224,7 +224,7 @@ export const HOLE_DEFS: readonly HoleDef[] = [
         { x: 10, y: 32 },
       ],
     ],
-    // Smooth continuous dogleg fairway hugging right side of lake up to crown
+    // Smooth continuous dogleg fairway hugging right side of lake up to crown (clear chute out of tee!)
     fairwayPolygons: [
       [
         { x: 24, y: 32 },
@@ -234,9 +234,9 @@ export const HOLE_DEFS: readonly HoleDef[] = [
         { x: 96, y: 116 },
         { x: 84, y: 148 },
         { x: 76, y: 174 },
-        { x: 60, y: 186 },
-        { x: 26, y: 186 },
-        { x: 30, y: 158 },
+        { x: 62, y: 196 },
+        { x: 24, y: 196 },
+        { x: 28, y: 158 },
         { x: 36, y: 134 },
         { x: 58, y: 116 },
         { x: 64, y: 82 },
@@ -331,8 +331,8 @@ export const HOLE_DEFS: readonly HoleDef[] = [
         { x: 92, y: 42 },
         { x: 100, y: 92 },
         { x: 100, y: 156 },
-        { x: 88, y: 182 },
-        { x: 40, y: 182 },
+        { x: 88, y: 190 },
+        { x: 40, y: 190 },
         { x: 40, y: 156 },
         { x: 80, y: 148 },
         { x: 82, y: 96 },

@@ -51,9 +51,9 @@ export const METER_TICKS = 26;
 export const METER_SWEET_LEFT = 17;
 export const METER_SWEET_RIGHT = 18;
 
-function windArrowGlyph(wx: number, wy: number): string {
+function windArrowGlyph(wx: number, wy: number, minThreshold = 0.3): string {
   const speed = Math.hypot(wx, wy);
-  if (speed < 0.3) return '·';
+  if (speed < minThreshold) return '·';
   const ang = (Math.atan2(wy, wx) * 180) / Math.PI; // 0 = east, -90 = north
   const octant = Math.round(ang / 45);
   switch (octant) {
@@ -374,7 +374,7 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
 
   if (!state.ball.inFlight) {
     const rad = (state.aimDeg * Math.PI) / 180;
-    const lenPx = Math.min(82, Math.max(18, Math.round(state.club.carryMeters / hole.def.metersPerPx)));
+    const lenPx = Math.min(148, Math.max(18, Math.round(state.club.carryMeters / hole.def.metersPerPx)));
     const tx = Math.max(
       MAP_OFFSET_X + 2,
       Math.min(NES_WIDTH - 3, Math.round(bx + Math.sin(rad) * lenPx)),
@@ -438,7 +438,7 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
 
   // Readable NES green-slope arrows grid inside the green!
   const { greenSlope } = state.hole.def;
-  const slopeGlyph = windArrowGlyph(greenSlope.x, greenSlope.y);
+  const slopeGlyph = windArrowGlyph(greenSlope.x, greenSlope.y, 0.04);
   for (let gy = gcy - 54; gy <= gcy + 54; gy += 27) {
     for (let gx = gcx - 28; gx <= gcx + 28; gx += 28) {
       const dx = (gx - gcx) / (rx - 8);

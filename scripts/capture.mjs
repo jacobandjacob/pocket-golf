@@ -85,6 +85,13 @@ async function auditMobileLayout(page) {
       };
     });
 
+    const deckChildren = Array.from(deck.children).map((el) => el.getBoundingClientRect());
+    let maxVerticalDeckGapPx = 0;
+    for (let i = 1; i < deckChildren.length; i++) {
+      const gap = Math.round(deckChildren[i].top - deckChildren[i - 1].bottom);
+      if (gap > maxVerticalDeckGapPx) maxVerticalDeckGapPx = gap;
+    }
+
     const hasVerticalOverflow = doc.scrollHeight > window.innerHeight + 1;
     const hasHorizontalOverflow = doc.scrollWidth > window.innerWidth + 1;
     const canvasOccludedByControls = dRect.top < cRect.bottom - 1;
@@ -104,6 +111,7 @@ async function auditMobileLayout(page) {
         w: Math.round(dRect.width),
         h: Math.round(dRect.height),
       },
+      maxVerticalDeckGapPx,
       hasVerticalOverflow,
       hasHorizontalOverflow,
       canvasOccludedByControls,
@@ -158,8 +166,10 @@ async function run() {
     await page.waitForTimeout(80);
     await page.locator('#game-canvas').screenshot({ path: path.join(OUT_DIR, 'debug-regions.png') });
 
-    // Flight, Bunker, Putting Green, Scorecard
+    // All 3 holes + Flight, Bunker, Putting Green, Scorecard
     const states = [
+      ['?hole=1&state=tee', 'mobile-hole1.png'],
+      ['?hole=3&state=tee', 'mobile-hole3.png'],
       ['?hole=2&state=flight', 'mobile-flight.png'],
       ['?hole=2&state=bunker', 'mobile-bunker.png'],
       ['?hole=2&state=green', 'mobile-green.png'],
@@ -229,8 +239,8 @@ async function run() {
     // Deterministic physics test 2: Water shot on Hole 2 triggers +1 penalty & drop
     const hole2Water = await page.evaluate(() => {
       window.__golf.loadHole(2);
-      window.__golf.setAim(-4);
-      window.__golf.setClub('3W');
+      window.__golf.setAim(0);
+      window.__golf.setClub('1W');
       window.__golf.swing(0.95, 0);
       let s = window.__golf.getState();
       let sawWaterBanner = false;
@@ -246,13 +256,14 @@ async function run() {
       };
     });
 
-    // Deterministic physics test 3: Putt on green drops into cup!
+    // Deterministic physics test 3: Putt on green drops cleanly into cup!
     await page.goto(`${baseUrl}/?hole=1&state=green`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(60);
     const puttDrop = await page.evaluate(() => {
-      // Aim directly at cup (already aimed on state=green) and hit measured putt
       const before = window.__golf.getState();
-      window.__golf.swing(0.62, 0);
+      // Slight aim compensation left of slope, ~42% power for ~8.3m putt
+      window.__golf.setAim(before.aimDeg - 3);
+      window.__golf.swing(0.44, 0);
       let s = window.__golf.getState();
       for (let i = 0; i < 360 && s.inFlight; i++) {
         s = window.__golf.step(1);

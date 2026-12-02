@@ -44,8 +44,8 @@ body {
   align-items: center;
   justify-content: flex-start;
   background-color: var(--void);
-  padding-top: max(6px, env(safe-area-inset-top));
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  padding-top: max(14px, env(safe-area-inset-top));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
   padding-left: max(3px, env(safe-area-inset-left));
   padding-right: max(3px, env(safe-area-inset-right));
   overflow: hidden;
@@ -78,11 +78,11 @@ body {
   max-width: 384px;
   height: 2px;
   background-color: var(--hud-blue);
-  margin: 8px 0 6px;
+  margin: 12px 0;
   flex: 0 0 auto;
 }
 
-/* Lower half: Cohesive 8-Bit Lower-Thumb Handheld Deck (zero dead mid-screen voids) */
+/* Lower half: Unified 8-Bit Handheld Deck filling vertical space cleanly (zero dead black chasms!) */
 #control-deck {
   width: 100%;
   max-width: 384px;
@@ -90,28 +90,21 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: 0 6px 4px;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 0 6px;
 }
 
-.deck-status-bar {
+.deck-telemetry-bar {
   width: 100%;
-  height: 26px;
-  border: 2px solid var(--dark-blue);
+  height: 40px;
+  border: 2px solid var(--hud-blue);
+  box-shadow: inset 0 0 0 2px var(--dark-blue);
   background-color: var(--void);
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-}
-
-.deck-console {
-  width: 100%;
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-bottom: 6px;
 }
 
 .deck-row {
@@ -120,15 +113,16 @@ body {
   align-items: stretch;
   justify-content: space-between;
   gap: 14px;
+  flex: 0 0 auto;
 }
 
 .control-pod {
   flex: 1 1 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   border: 2px solid var(--dark-blue);
-  padding: 6px;
+  padding: 8px;
   background-color: var(--void);
 }
 
@@ -136,23 +130,40 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 14px;
+  height: 16px;
 }
 
 .pod-buttons {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
 }
 
-.deck-row-action {
+/* Unified SWING bay: pairs the 3-click cue directly above the primary SWING pad */
+.swing-bay {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 102px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 2px solid var(--dark-blue);
+  padding: 8px;
+  background-color: var(--void);
+}
+
+.swing-cue-header {
+  width: 100%;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
 }
 
 .deck-row-meta {
-  flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .meta-badge {
@@ -160,7 +171,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 48px;
+  height: 54px;
   border-top: 2px solid var(--dark-blue);
   border-bottom: 2px solid var(--dark-blue);
 }
@@ -178,7 +189,7 @@ body {
   border-radius: 0;
   background-color: var(--void);
   min-width: 48px;
-  min-height: 54px;
+  min-height: 74px;
   padding: 4px;
   display: inline-flex;
   align-items: center;
@@ -202,10 +213,11 @@ body {
   opacity: 0.45;
 }
 
-/* Primary SWING/PUTT button: crisp pure VOID resting fill with double NES SKY_BLUE/WHITE bezel */
+/* Primary SWING/PUTT button: crisp pure VOID resting fill with double NES SKY_BLUE/HUD_BLUE bezel */
 .nes-btn-primary {
   width: 100%;
-  min-height: 70px;
+  flex: 1 1 auto;
+  min-height: 76px;
   border: 3px solid var(--sky-blue);
   background-color: var(--void);
   box-shadow:
@@ -228,16 +240,16 @@ body {
 
 .nes-btn-mini {
   flex: 0 0 auto;
-  min-width: 82px;
-  min-height: 48px;
-  padding: 4px 6px;
+  min-width: 90px;
+  min-height: 54px;
+  padding: 4px 8px;
 }
 
-/* Compact phone optimization (360x640) — crisp 320x300 canvas, zero overflow, all buttons >= 48px */
+/* Compact phone optimization (360x640) — zero chasm, zero overflow, generous >= 48px buttons */
 @media (max-width: 385px), (max-height: 680px) {
   #app {
-    padding-top: max(4px, env(safe-area-inset-top));
-    padding-bottom: max(4px, env(safe-area-inset-bottom));
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
 
   #game-canvas {
@@ -247,21 +259,17 @@ body {
 
   #deck-divider {
     max-width: 344px;
-    margin: 5px 0 4px;
+    margin: 6px 0;
   }
 
   #control-deck {
     max-width: 344px;
-    padding: 0 4px 2px;
-  }
-
-  .deck-status-bar {
-    height: 22px;
-  }
-
-  .deck-console {
     gap: 8px;
-    padding-bottom: 2px;
+    padding: 0 4px;
+  }
+
+  .deck-telemetry-bar {
+    height: 30px;
   }
 
   .deck-row {
@@ -269,24 +277,42 @@ body {
   }
 
   .control-pod {
-    padding: 4px;
-    gap: 4px;
+    padding: 6px;
+    gap: 5px;
   }
 
   .pod-header {
-    height: 11px;
+    height: 12px;
+  }
+
+  .pod-buttons {
+    gap: 6px;
   }
 
   .nes-btn {
-    min-height: 48px;
-  }
-
-  .nes-btn-primary {
     min-height: 56px;
   }
 
+  .swing-bay {
+    min-height: 92px;
+    padding: 6px;
+    gap: 5px;
+  }
+
+  .swing-cue-header {
+    height: 16px;
+  }
+
+  .nes-btn-primary {
+    min-height: 62px;
+  }
+
+  .meta-badge {
+    height: 50px;
+  }
+
   .nes-btn-mini {
-    min-width: 76px;
-    min-height: 48px;
+    min-width: 80px;
+    min-height: 50px;
   }
 }

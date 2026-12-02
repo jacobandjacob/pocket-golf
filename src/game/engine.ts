@@ -160,8 +160,8 @@ export class GolfEngine {
       this.aimTowardsCup();
     } else if (stateParam === 'green') {
       this.ball = createInitialBall(this.hole);
-      this.ball.x = this.hole.def.cup.x + 6;
-      this.ball.y = this.hole.def.cup.y + 4;
+      this.ball.x = this.hole.def.cup.x + 3;
+      this.ball.y = this.hole.def.cup.y + 3;
       this.ball.lie = 'green';
       this.stroke = 2;
       this.clubId = 'PT';

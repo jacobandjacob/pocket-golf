@@ -244,14 +244,14 @@ export function drawGolfer(
     fb.fillRect(ballX - 6, ballY - 2, 6, 4, 'CLUB_BROWN');
     fb.setPixel(ballX - 5, ballY - 1, 'SKIN');
   } else if (frame === 1) {
-    // 1 — TAKEAWAY (hands & club swung back to lower-left, strictly inside cell!)
+    // 1 — TAKEAWAY (hands & club swung back to lower-left, gold shaft edge for crisp contrast over polo!)
     const handX = shoulderX - 4;
     const handY = shoulderY + 10;
     drawThickLine(fb, shoulderX, shoulderY, handX, handY, 'SKIN', 3);
-    const tipX = handX - 9;
+    const tipX = handX - 10;
     const tipY = handY - 7;
-    fb.drawLine(handX, handY, tipX, tipY, 'WHITE');
-    fb.drawLine(handX, handY + 1, tipX, tipY + 1, 'WHITE');
+    fb.drawLine(handX, handY, tipX, tipY, 'GOLD');
+    fb.drawLine(handX, handY + 1, tipX, tipY + 1, 'VOID');
     fb.fillRect(tipX - 2, tipY - 2, 5, 4, 'CLUB_BROWN');
   } else if (frame === 2) {
     // 2 — TOP OF BACKSWING (hands coiled up behind back shoulder)
