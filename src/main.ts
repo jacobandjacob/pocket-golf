@@ -31,7 +31,11 @@ let lastDisabledKey = '';
 
 function syncDeckUi(state: PublicGolfState): void {
   const canClub =
-    state.mode === 'play' && !state.inFlight && state.meterPhase === 'idle' && !state.isPuttingView;
+    state.mode === 'play' &&
+    !state.inFlight &&
+    !state.isHoled &&
+    state.meterPhase === 'idle' &&
+    !state.isPuttingView;
 
   const muteText = state.muted ? 'OFF' : 'SND';
   const muteCol = state.muted ? PALETTE.CAP_RED : PALETTE.WHITE;
@@ -42,9 +46,16 @@ function syncDeckUi(state: PublicGolfState): void {
   }
 
   const club = getClubById(state.clubId);
-  const clubText = state.mode === 'scorecard' ? 'REPLAY' : `${club.id} ${club.maxTotalMeters}m`;
-  const clubCol =
+  const clubText =
     state.mode === 'scorecard'
+      ? 'REPLAY'
+      : state.isHoled
+        ? state.holeNumber < 3
+          ? 'NEXT HOLE'
+          : 'SCORECARD'
+        : `${club.id} ${club.maxTotalMeters}m`;
+  const clubCol =
+    state.mode === 'scorecard' || state.isHoled
       ? PALETTE.GOLD
       : state.isPuttingView
         ? PALETTE.FAIRWAY
@@ -55,12 +66,12 @@ function syncDeckUi(state: PublicGolfState): void {
     renderPixelTextToCanvas(lblClub, clubText, clubCol, 2, true);
   }
 
-  const disabledKey = `${canClub}`;
+  const disabledKey = `${canClub}|${state.isHoled}|${state.mode}`;
   if (disabledKey !== lastDisabledKey) {
     lastDisabledKey = disabledKey;
     btnClubDown.disabled = !canClub;
     btnClubUp.disabled = !canClub;
-    btnClubPill.disabled = state.mode === 'play' && !canClub;
+    btnClubPill.disabled = state.mode === 'play' && !canClub && !state.isHoled;
     const arrowCol = canClub ? PALETTE.SKY_BLUE : PALETTE.DARK_BLUE;
     renderPixelTextToCanvas(lblClubDown, '◀', arrowCol, 2, false);
     renderPixelTextToCanvas(lblClubUp, '▶', arrowCol, 2, false);
@@ -86,7 +97,7 @@ function bindTapButton(btn: HTMLButtonElement, action: () => void): void {
 bindTapButton(btnClubDown, () => engine.cycleClub(1));
 bindTapButton(btnClubUp, () => engine.cycleClub(-1));
 bindTapButton(btnClubPill, () => {
-  if (engine.mode === 'scorecard') {
+  if (engine.mode === 'scorecard' || engine.pendingNextHole) {
     engine.pressAction();
   } else {
     engine.cycleClub(-1);

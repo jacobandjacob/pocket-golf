@@ -165,6 +165,7 @@ async function run() {
       ['?hole=2&state=flight', 'mobile-flight.png'],
       ['?hole=2&state=bunker', 'mobile-bunker.png'],
       ['?hole=2&state=green', 'mobile-green.png'],
+      ['?hole=2&state=holed', 'mobile-holed.png'],
       ['?state=scorecard', 'mobile-scorecard.png'],
     ];
     for (const [qs, file] of states) {

@@ -44,6 +44,7 @@ export interface PublicGolfState {
   aimDeg: number;
   lie: string;
   isPuttingView: boolean;
+  isHoled: boolean;
   inFlight: boolean;
   meterPhase: MeterPhase;
   meterTick: number;
@@ -177,6 +178,18 @@ export class GolfEngine {
       this.stroke = 2;
       this.clubId = 'PT';
       this.aimTowardsCup();
+    } else if (stateParam === 'holed') {
+      this.ball = createInitialBall(this.hole);
+      this.ball.x = this.hole.def.cup.x;
+      this.ball.y = this.hole.def.cup.y;
+      this.ball.lie = 'green';
+      this.stroke = Math.max(1, this.hole.def.par - 1);
+      this.clubId = 'PT';
+      this.pendingNextHole = true;
+      this.golferFrame = 6;
+      this.bannerText = 'BIRDIE!';
+      this.bannerSubtext = 'TAP FOR NEXT HOLE';
+      this.bannerTimer = 0;
     } else if (stateParam === 'scorecard') {
       this.holeScores = [4, 3, 3];
       this.totalScore = 10;
@@ -237,7 +250,7 @@ export class GolfEngine {
   }
 
   setAim(deg: number): void {
-    if (this.mode !== 'play' || this.ball.inFlight || this.meterPhase !== 'idle') return;
+    if (this.mode !== 'play' || this.ball.inFlight || this.meterPhase !== 'idle' || this.pendingNextHole) return;
     let normalized = deg % 360;
     if (normalized > 180) normalized -= 360;
     if (normalized < -180) normalized += 360;
@@ -246,7 +259,7 @@ export class GolfEngine {
   }
 
   nudgeAim(deltaDeg: number): void {
-    if (this.mode !== 'play' || this.ball.inFlight || this.meterPhase !== 'idle') return;
+    if (this.mode !== 'play' || this.ball.inFlight || this.meterPhase !== 'idle' || this.pendingNextHole) return;
     this.setAim(this.aimDeg + deltaDeg);
     this.audio.playBlip();
   }
@@ -629,17 +642,18 @@ export class GolfEngine {
                 : diff === -1
                   ? 'BIRDIE!'
                   : diff === 0
-                    ? 'PAR'
+                    ? 'PAR!'
                     : diff === 1
                       ? 'BOGEY'
-                      : `+${diff} OVER PAR`;
+                      : `+${diff} OVER`;
           this.pendingNextHole = true;
           this.meterPhase = 'idle';
           this.golferFrame = 6;
           this.skyBallProgress = 0;
           const nextHint =
             this.holeIndex + 1 < HOLE_DEFS.length ? 'TAP FOR NEXT HOLE' : 'TAP FOR SCORECARD';
-          this.showBanner(callout, nextHint, 3.0);
+          // Stay on celebration until player taps to advance (bannerTimer = 0 -> never rushes away!)
+          this.showBanner(callout, nextHint, 0);
           this.emitUi();
         } else if (ev.type === 'stopped') {
           this.resetReadyForNextShot();
@@ -681,6 +695,7 @@ export class GolfEngine {
       golferFrame: this.golferFrame,
       skyBallProgress: this.skyBallProgress,
       isPuttingView: this.isPuttingView,
+      isHoled: this.pendingNextHole,
       bannerText: this.bannerText,
       bannerSubtext: this.bannerSubtext,
       debugRegions: this.debugRegions,
@@ -701,6 +716,7 @@ export class GolfEngine {
       aimDeg: this.aimDeg,
       lie: this.ball.lie,
       isPuttingView: this.isPuttingView,
+      isHoled: this.pendingNextHole,
       inFlight: this.ball.inFlight,
       meterPhase: this.meterPhase,
       meterTick: Math.round(this.meterPos),

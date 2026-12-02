@@ -52,6 +52,7 @@ export interface RenderState {
   /** 0..1 visual arc progress of the launched ball soaring into the sunny bottom-half sky */
   skyBallProgress: number;
   isPuttingView: boolean;
+  isHoled: boolean;
   bannerText: string | null;
   bannerSubtext: string | null;
   debugRegions: boolean;
@@ -119,8 +120,8 @@ export function renderFrame(fb: PixelBuffer, state: RenderState): void {
     renderOverheadMap(fb, state);
   }
 
-  // Subtle corner fine-aim chips (◀ / ▶) when ready to aim
-  if (!state.ball.inFlight && state.meterPhase === 'idle') {
+  // Subtle corner fine-aim chips (◀ / ▶) when ready to aim (NEVER shown when holed!)
+  if (!state.ball.inFlight && state.meterPhase === 'idle' && !state.isHoled) {
     renderAimCornerChips(fb);
   }
 
@@ -130,8 +131,10 @@ export function renderFrame(fb: PixelBuffer, state: RenderState): void {
   // 4. Bottom Half (~48%): Sunny 7-Frame Golfer Scene + Wide Embedded 3-Click Meter (y=202..384)
   renderGolferScene(fb, state);
 
-  // 5. Callout banner (Water Hazard, Birdie, Hole Intro, etc.)
-  if (state.bannerText) {
+  // 5. Celebration card when holed, or standard callout banner
+  if (state.isHoled && state.bannerText) {
+    renderHoledCelebration(fb, state);
+  } else if (state.bannerText) {
     renderBanner(fb, state.bannerText, state.bannerSubtext);
   }
 
@@ -263,11 +266,14 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
   fb.fillRect(flagDir > 0 ? cupX + 1 : cupX - 5, cupY - 11, 5, 2, 'CAP_RED');
   fb.fillRect(flagDir > 0 ? cupX + 1 : cupX - 4, cupY - 9, 4, 2, 'CAP_RED');
 
-  // 6. Aim line & landing reticle or live flight trail
+  // 6. Aim line & landing reticle or live flight trail (NEVER shown when ball is holed!)
   const bx = MAP_OFFSET_X + Math.round(state.ball.x);
   const by = MAP_OFFSET_Y + Math.round(state.ball.y);
 
-  if (!state.ball.inFlight) {
+  if (state.isHoled) {
+    // Crisp animated golden starburst around the cup!
+    drawCupSparkles(fb, cupX, cupY, state.frameCount);
+  } else if (!state.ball.inFlight) {
     const rad = (state.aimDeg * Math.PI) / 180;
     const lenPx = Math.min(132, Math.max(16, Math.round(state.club.carryMeters / hole.def.metersPerPx)));
     const tx = Math.max(4, Math.min(NES_WIDTH - 5, Math.round(bx + Math.sin(rad) * lenPx)));
@@ -283,15 +289,17 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
     }
   }
 
-  // 7. Ball + ground altitude shadow
-  const altPx = Math.min(16, Math.round(state.ball.z * 0.42));
-  if (altPx > 0) {
-    fb.fillRect(bx - 1, by, 3, 2, 'VOID');
+  // 7. Ball + ground altitude shadow (ball disappears cleanly into cup when holed!)
+  if (!state.isHoled) {
+    const altPx = Math.min(16, Math.round(state.ball.z * 0.42));
+    if (altPx > 0) {
+      fb.fillRect(bx - 1, by, 3, 2, 'VOID');
+    }
+    const ballDrawY = Math.max(MAP_OFFSET_Y + 1, by - altPx);
+    fb.fillRect(bx - 1, ballDrawY - 1, 3, 3, 'WHITE');
+    fb.setPixel(bx - 1, ballDrawY - 1, 'NAVY');
+    fb.setPixel(bx + 1, ballDrawY + 1, 'NAVY');
   }
-  const ballDrawY = Math.max(MAP_OFFSET_Y + 1, by - altPx);
-  fb.fillRect(bx - 1, ballDrawY - 1, 3, 3, 'WHITE');
-  fb.setPixel(bx - 1, ballDrawY - 1, 'NAVY');
-  fb.setPixel(bx + 1, ballDrawY + 1, 'NAVY');
 }
 
 function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
@@ -318,18 +326,27 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
   }
 
   // Header badge
-  fb.fillRect(gcx - 36, vy + 4, 72, 11, 'NAVY');
-  drawSmallTextCentered(fb, 'PUTTING', gcx, vy + 6, 'WHITE', 6);
+  fb.fillRect(gcx - 42, vy + 4, 84, 11, 'NAVY');
+  drawSmallTextCentered(
+    fb,
+    state.isHoled ? 'IN THE CUP!' : 'PUTTING',
+    gcx,
+    vy + 6,
+    state.isHoled ? 'GOLD' : 'WHITE',
+    6,
+  );
 
-  // Readable directional slope arrows across the zoomed green
+  // Readable directional slope arrows across the zoomed green (hidden during cup celebration)
   const { greenSlope } = state.hole.def;
   const slopeGlyph = windArrowGlyph(greenSlope.x, greenSlope.y, 0.04);
-  for (let gy = gcy - 40; gy <= gcy + 40; gy += 26) {
-    for (let gx = gcx - 48; gx <= gcx + 48; gx += 32) {
-      const dx = (gx - gcx) / (rx - 10);
-      const dy = (gy - gcy) / (ry - 14);
-      if (dx * dx + dy * dy <= 0.85) {
-        drawSmallText(fb, slopeGlyph, gx - 2, gy - 3, 'FAIRWAY', 6);
+  if (!state.isHoled) {
+    for (let gy = gcy - 40; gy <= gcy + 40; gy += 26) {
+      for (let gx = gcx - 48; gx <= gcx + 48; gx += 32) {
+        const dx = (gx - gcx) / (rx - 10);
+        const dy = (gy - gcy) / (ry - 14);
+        if (dx * dx + dy * dy <= 0.85) {
+          drawSmallText(fb, slopeGlyph, gx - 2, gy - 3, 'FAIRWAY', 6);
+        }
       }
     }
   }
@@ -345,27 +362,55 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
   const ballY = Math.max(vy + 18, Math.min(vy + vh - 14, toZoomY(state.ball.y)));
 
   // Cup hole
-  fb.fillCircle(cupX, cupY, 3, 'VOID');
+  fb.fillCircle(cupX, cupY, 4, 'VOID');
   fb.setPixel(cupX - 1, cupY - 1, 'DEEP_GREEN');
 
-  if (!state.ball.inFlight) {
-    const rad = (state.aimDeg * Math.PI) / 180;
-    const len = 36;
-    const tx = Math.max(vx + 4, Math.min(vx + vw - 4, Math.round(ballX + Math.sin(rad) * len)));
-    const ty = Math.max(vy + 16, Math.min(vy + vh - 14, Math.round(ballY - Math.cos(rad) * len)));
-    fb.drawLine(ballX, ballY, tx, ty, 'WHITE', true);
-    fb.fillRect(tx - 1, ty - 1, 3, 3, 'GOLD');
+  if (state.isHoled) {
+    // Ball sunk cleanly inside cup! Golden celebratory starburst + crisp white ball peek inside rim!
+    fb.fillRect(cupX - 1, cupY - 1, 2, 2, 'WHITE');
+    drawCupSparkles(fb, cupX, cupY, state.frameCount);
+  } else {
+    if (!state.ball.inFlight) {
+      const rad = (state.aimDeg * Math.PI) / 180;
+      const len = 36;
+      const tx = Math.max(vx + 4, Math.min(vx + vw - 4, Math.round(ballX + Math.sin(rad) * len)));
+      const ty = Math.max(vy + 16, Math.min(vy + vh - 14, Math.round(ballY - Math.cos(rad) * len)));
+      fb.drawLine(ballX, ballY, tx, ty, 'WHITE', true);
+      fb.fillRect(tx - 1, ty - 1, 3, 3, 'GOLD');
+    }
+
+    // Ball
+    fb.fillRect(ballX - 2, ballY - 2, 4, 4, 'WHITE');
+    fb.setPixel(ballX - 2, ballY - 2, 'DARK_GREEN');
+    fb.setPixel(ballX + 1, ballY + 1, 'NAVY');
   }
 
-  // Ball
-  fb.fillRect(ballX - 2, ballY - 2, 4, 4, 'WHITE');
-  fb.setPixel(ballX - 2, ballY - 2, 'DARK_GREEN');
-  fb.setPixel(ballX + 1, ballY + 1, 'NAVY');
+  // Slope legend footer (hidden during holed celebration so banner shines cleanly)
+  if (!state.isHoled) {
+    const slopeStrength = Math.round(Math.hypot(greenSlope.x, greenSlope.y) * 10);
+    fb.fillRect(gcx - 36, vy + vh - 13, 72, 11, 'NAVY');
+    drawSmallTextCentered(fb, `SLOPE ${slopeGlyph}${slopeStrength}`, gcx, vy + vh - 11, 'GOLD', 6);
+  }
+}
 
-  // Slope legend footer
-  const slopeStrength = Math.round(Math.hypot(greenSlope.x, greenSlope.y) * 10);
-  fb.fillRect(gcx - 36, vy + vh - 13, 72, 11, 'NAVY');
-  drawSmallTextCentered(fb, `SLOPE ${slopeGlyph}${slopeStrength}`, gcx, vy + vh - 11, 'GOLD', 6);
+function drawCupSparkles(fb: PixelBuffer, cx: number, cy: number, frameCount: number): void {
+  const phase = (frameCount >> 3) & 1;
+  const r1 = phase === 0 ? 8 : 11;
+  const r2 = phase === 0 ? 12 : 9;
+  const rays: readonly [number, number, ColorKey][] = [
+    [0, -r1, 'GOLD'],
+    [0, r1, 'GOLD'],
+    [-r1, 0, 'GOLD'],
+    [r1, 0, 'GOLD'],
+    [-Math.round(r2 * 0.7), -Math.round(r2 * 0.7), 'WHITE'],
+    [Math.round(r2 * 0.7), -Math.round(r2 * 0.7), 'WHITE'],
+    [-Math.round(r2 * 0.7), Math.round(r2 * 0.7), 'WHITE'],
+    [Math.round(r2 * 0.7), Math.round(r2 * 0.7), 'WHITE'],
+  ];
+  for (const [dx, dy, col] of rays) {
+    fb.fillRect(cx + dx - 1, cy + dy, 3, 1, col);
+    fb.fillRect(cx + dx, cy + dy - 1, 1, 3, col);
+  }
 }
 
 function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
@@ -436,23 +481,41 @@ function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
     fb.fillRect(sx, Math.max(SCENE_Y + 6, sy), size, size, 'WHITE');
   }
 
+  // Celebratory 8-bit pixel confetti twinkling in the sunny sky when holed!
+  if (state.isHoled) {
+    const confettiColors: readonly ColorKey[] = ['GOLD', 'WHITE', 'CAP_RED', 'FAIRWAY'];
+    for (let i = 0; i < 18; i++) {
+      const cx = (14 + i * 11 + ((state.frameCount >> 2) * ((i % 3) - 1)) + NES_WIDTH) % NES_WIDTH;
+      const cy = SCENE_Y + 20 + ((i * 19 + (state.frameCount >> 1)) % 76);
+      fb.fillRect(cx, cy, 2, 2, confettiColors[i % confettiColors.length]);
+    }
+  }
+
   // Hero 7-Frame Chunky Pixel Golfer (scale=3 -> 54x93px, feet grounded at y=354!)
   const golferX = 76;
   const groundY = 354;
-  drawGolfer(fb, golferX, groundY, state.golferFrame, 3, state.isPuttingView);
+  drawGolfer(fb, golferX, groundY, state.golferFrame, 3, state.isPuttingView && !state.isHoled);
 
-  // Ball sitting crisp on grass right in front of clubhead when idle/swinging before launch
-  if (!state.ball.inFlight) {
+  // Ball sitting crisp on grass ONLY when player still needs to hit it (NEVER when holed!)
+  if (!state.ball.inFlight && !state.isHoled) {
     fb.fillRect(golferX + 26, groundY - 4, 4, 4, 'WHITE');
     fb.setPixel(golferX + 26, groundY - 4, lie === 'bunker' ? 'SAND' : baseGround);
     fb.setPixel(golferX + 29, groundY - 4, lie === 'bunker' ? 'SAND' : baseGround);
   }
 
-  // Live crisp 1-line cue pill tucked neatly at top of sunny sky (never occludes golfer or trees!)
-  renderSceneCuePill(fb, state);
-
-  // Wide 28-tick 3-click meter bar embedded cleanly along bottom grass (y=360..378)
-  renderWideMeterBar(fb, state);
+  if (state.isHoled) {
+    // Replace meter bar with an unmistakable celebratory NEXT HOLE / SCORECARD CTA strip!
+    const ctaText = state.bannerSubtext ?? 'TAP FOR NEXT HOLE';
+    fb.fillRect(10, 359, NES_WIDTH - 20, 19, 'NAVY');
+    fb.strokeRect(10, 359, NES_WIDTH - 20, 19, 'GOLD');
+    fb.strokeRect(12, 361, NES_WIDTH - 24, 15, 'WHITE');
+    drawSmallTextCentered(fb, ctaText, NES_WIDTH / 2, 365, 'GOLD', 6);
+  } else {
+    // Live crisp 1-line cue pill tucked neatly at top of sunny sky
+    renderSceneCuePill(fb, state);
+    // Wide 28-tick 3-click meter bar embedded cleanly along bottom grass
+    renderWideMeterBar(fb, state);
+  }
 }
 
 function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
@@ -536,6 +599,46 @@ function renderWideMeterBar(fb: PixelBuffer, state: RenderState): void {
     fb.fillRect(cx - 1, barY - 5, 3, 1, caretCol);
     fb.setPixel(cx, barY - 4, caretCol);
   }
+}
+
+function renderHoledCelebration(fb: PixelBuffer, state: RenderState): void {
+  // Big unmistakable 8-bit celebration card centered right over the horizon seam!
+  const bw = 176;
+  const bh = 54;
+  const bx = Math.floor((NES_WIDTH - bw) / 2);
+  const by = DIVIDER_Y - Math.floor(bh / 2);
+
+  const diff = state.stroke - state.hole.def.par;
+  const accent: ColorKey = diff <= -1 ? 'GOLD' : diff === 0 ? 'SKY_BLUE' : 'WHITE';
+
+  fb.fillRect(bx - 2, by - 2, bw + 4, bh + 4, 'VOID');
+  fb.fillRect(bx, by, bw, bh, 'NAVY');
+  fb.strokeRect(bx, by, bw, bh, accent);
+  fb.strokeRect(bx + 2, by + 2, bw - 4, bh - 4, 'WHITE');
+
+  // Twinkling corner stars inside card
+  const blink = (state.frameCount >> 4) & 1;
+  const starCol: ColorKey = blink === 0 ? 'GOLD' : 'WHITE';
+  for (const [sx, sy] of [
+    [bx + 9, by + 10],
+    [bx + bw - 10, by + 10],
+    [bx + 9, by + bh - 11],
+    [bx + bw - 10, by + bh - 11],
+  ]) {
+    fb.fillRect(sx - 2, sy, 5, 1, starCol);
+    fb.fillRect(sx, sy - 2, 1, 5, starCol);
+  }
+
+  // Bold 7x7 headline ("BIRDIE!", "PAR!", "EAGLE!", "HOLE IN ONE!", "BOGEY")
+  drawTextCentered(fb, state.bannerText ?? 'HOLED!', NES_WIDTH / 2, by + 10, accent, 8);
+  fb.fillRect(bx + 20, by + 23, bw - 40, 1, 'HUD_BLUE');
+
+  // Clear hole summary line ("OUT 2 · 3 SHOTS (-1)")
+  const shotWord = state.stroke === 1 ? 'SHOT' : 'SHOTS';
+  const rel = formatRelPar(diff);
+  const summary = `${state.hole.def.label} · ${state.stroke} ${shotWord} (${rel})`;
+  drawSmallTextCentered(fb, summary, NES_WIDTH / 2, by + 29, 'WHITE', 6);
+  drawSmallTextCentered(fb, 'HOLE COMPLETE!', NES_WIDTH / 2, by + 40, 'FAIRWAY', 6);
 }
 
 function renderBanner(fb: PixelBuffer, title: string, sub: string | null): void {
