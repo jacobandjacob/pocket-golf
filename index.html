@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <title>NES GOLF</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="screen-stage">
+        <canvas id="game-canvas" width="256" height="240" aria-label="NES Golf Game Screen"></canvas>
+      </div>
+      <div id="deck-divider" aria-hidden="true"></div>
+      <div id="control-deck" role="region" aria-label="Golf Controls">
+        <div class="deck-row deck-row-adjust">
+          <div class="btn-group btn-group-aim">
+            <button id="btn-aim-left" class="nes-btn" type="button" aria-label="Aim Left">
+              <span class="btn-icon">◀</span>
+              <span class="btn-label">AIM</span>
+            </button>
+            <button id="btn-aim-right" class="nes-btn" type="button" aria-label="Aim Right">
+              <span class="btn-label">AIM</span>
+              <span class="btn-icon">▶</span>
+            </button>
+          </div>
+          <div class="btn-group btn-group-club">
+            <button id="btn-club-up" class="nes-btn" type="button" aria-label="Longer Club">
+              <span class="btn-icon">▲</span>
+              <span class="btn-label">CLUB</span>
+            </button>
+            <button id="btn-club-down" class="nes-btn" type="button" aria-label="Shorter Club">
+              <span class="btn-icon">▼</span>
+              <span class="btn-label">CLUB</span>
+            </button>
+          </div>
+        </div>
+        <div class="deck-row deck-row-action">
+          <button id="btn-swing" class="nes-btn nes-btn-primary" type="button" aria-label="Swing or Putt">
+            SWING
+          </button>
+        </div>
+        <div class="deck-row deck-row-meta">
+          <button id="btn-mute" class="nes-btn nes-btn-mini" type="button" aria-label="Toggle Sound">
+            SND ON
+          </button>
+          <span id="deck-hint" class="deck-hint">TAP SWING: 1 START · 2 PWR · 3 SNAP</span>
+          <button id="btn-reset" class="nes-btn nes-btn-mini" type="button" aria-label="Restart Round">
+            RESET
+          </button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
