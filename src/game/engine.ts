@@ -280,6 +280,7 @@ export class GolfEngine {
     this.lastStrikeGrade = null;
     this.shotCalloutText = null;
     this.shotCalloutTimer = 0;
+    this.shotStartLie = 'tee';
     this.golferFrame = 0;
     this.postImpactTimer = 0;
     this.skyBallProgress = 0;
@@ -320,7 +321,7 @@ export class GolfEngine {
   }
 
   get isPuttingView(): boolean {
-    return this.ball.lie === 'green';
+    return this.ball.inFlight ? this.shotStartLie === 'green' : this.ball.lie === 'green';
   }
 
   /**

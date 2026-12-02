@@ -746,7 +746,11 @@ function renderWideMeterBar(fb: PixelBuffer, state: RenderState): void {
 
     if (state.meterPhase !== 'idle') {
       if (state.isPuttingView) {
-        if (i <= METER_PERFECT_TICK && i >= state.meterTick) {
+        const puttTick =
+          state.meterPhase === 'locked' && state.lockedPowerTick !== null
+            ? state.lockedPowerTick
+            : state.meterTick;
+        if (i <= METER_PERFECT_TICK && i >= puttTick) {
           col = isPerfect ? 'PERFECT_PINK' : 'GOLD';
         }
       } else {
@@ -791,8 +795,11 @@ function renderWideMeterBar(fb: PixelBuffer, state: RenderState): void {
     fb.fillRect(peakX, barY - 3, 1, barH + 6, 'GOLD');
   } else {
     // Hot Shots Putting Flag Pin (🚩) directly on the putting bar at exact flat-distance power!
-    const distM = distanceMeters(state.hole, state.ball, state.hole.def.cup);
-    const flatPower = computeFlatPuttPower(distM, state.club.maxTotalMeters);
+    // Anchor to the shot's starting lie while the putt rolls so the flag stays rock-solid mid-putt.
+    const flagOrigin = state.ball.inFlight ? state.ball.lastSafePos : state.ball;
+    const distM = distanceMeters(state.hole, flagOrigin, state.hole.def.cup);
+    const puttMaxM = state.club.isPutter ? state.club.maxTotalMeters : 28;
+    const flatPower = computeFlatPuttPower(distM, puttMaxM);
     const flagTick = Math.max(
       1,
       Math.min(METER_PERFECT_TICK - 1, Math.round(METER_PERFECT_TICK - flatPower * (METER_PERFECT_TICK - 1))),
