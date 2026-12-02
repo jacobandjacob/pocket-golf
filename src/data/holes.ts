@@ -826,17 +826,19 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
   const trees: TreePos[] = [];
   const occupied = new Uint8Array(MAP_W * MAP_H);
 
-  const canPlaceTree = (tx: number, ty: number, minDist = 5): boolean => {
+  const canPlaceTree = (tx: number, ty: number, minDist = 5, fairwayBuffer = 5): boolean => {
     if (tx < 4 || ty < 4 || tx >= MAP_W - 4 || ty >= MAP_H - 3) return false;
     if (grid[ty * MAP_W + tx] !== TERRAIN_CODE.rough) return false;
 
-    for (let dy = -3; dy <= 3; dy++) {
-      for (let dx = -3; dx <= 3; dx++) {
+    // Keep a clean, playable tree-free Rough collar around fairway, green, tee, bunkers & water!
+    for (let dy = -fairwayBuffer; dy <= fairwayBuffer; dy++) {
+      for (let dx = -fairwayBuffer; dx <= fairwayBuffer; dx++) {
         const nx = tx + dx;
         const ny = ty + dy;
         if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) continue;
         const c = grid[ny * MAP_W + nx];
         if (
+          c === TERRAIN_CODE.fairway ||
           c === TERRAIN_CODE.green ||
           c === TERRAIN_CODE.tee ||
           c === TERRAIN_CODE.bunker ||
@@ -864,7 +866,7 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
     trees.push({ x: tx, y: ty });
   };
 
-  // Pass 1: Continuous perimeter treeline
+  // Pass 1: Continuous scalloped outer perimeter forest hugging the OB boundary!
   for (let y = 4; y < MAP_H - 3; y += 4) {
     for (let x = 4; x < MAP_W - 4; x += 4) {
       if (grid[y * MAP_W + x] !== TERRAIN_CODE.rough) continue;
@@ -882,20 +884,21 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
       if (nearOb) {
         const jx = x + Math.floor((rng() - 0.5) * 3);
         const jy = y + Math.floor((rng() - 0.5) * 3);
-        if (canPlaceTree(jx, jy, 4)) {
+        // Perimeter border uses a 3px buffer so scalloped framing stays lush without crowding fairway
+        if (canPlaceTree(jx, jy, 4, 3)) {
           addTree(jx, jy);
         }
       }
     }
   }
 
-  // Pass 2: Wooded rough fill
+  // Pass 2: Deep outer woods fill ONLY well outside the playable 6px rough collar!
   for (let y = 6; y < MAP_H - 4; y += 6) {
     for (let x = 6; x < MAP_W - 6; x += 6) {
       const jx = x + Math.floor((rng() - 0.5) * 4);
       const jy = y + Math.floor((rng() - 0.5) * 4);
-      const density = jy > 130 ? 0.88 : 0.65;
-      if (rng() < density && canPlaceTree(jx, jy, 5)) {
+      const density = jy > 142 ? 0.85 : 0.62;
+      if (rng() < density && canPlaceTree(jx, jy, 5, 6)) {
         addTree(jx, jy);
       }
     }

@@ -216,7 +216,11 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
       const sx = MAP_OFFSET_X + x;
       const sy = MAP_OFFSET_Y + y;
 
-      if (code === 1 || code === 2) {
+      if (code === 1) {
+        // Playable open Rough — visibly darker mowed green than sunlit Fairway!
+        fb.setPixel(sx, sy, 'ROUGH_GREEN');
+      } else if (code === 2) {
+        // Crisp sunlit Fairway
         fb.setPixel(sx, sy, 'FAIRWAY');
       } else if (code === 3) {
         const { teeBox } = hole.def;
@@ -581,6 +585,10 @@ function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
       fb.strokeRect(cx, cy, cw, 11, state.shotCalloutColor);
       drawSmallTextCentered(fb, state.shotCalloutText, NES_WIDTH / 2, cy + 2, state.shotCalloutColor, 6);
     }
+    // Hot Shots Live Lie % badge on bottom-left of golfer grass whenever in ROUGH or SAND!
+    if (!state.isPuttingView && (state.ball.lie === 'rough' || state.ball.lie === 'bunker')) {
+      renderLieBadge(fb, state.ball.lie, state.club);
+    }
     // Crisp Hot Shots Ball Striker widget (bottom-right of grass on non-putting shots!)
     if (!state.isPuttingView) {
       renderBallStriker(fb, state.selectedSpin, state.meterPhase === 'idle' && !state.ball.inFlight);
@@ -588,6 +596,27 @@ function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
     // Wide 28-tick Hot Shots meter bar embedded cleanly along bottom grass
     renderWideMeterBar(fb, state);
   }
+}
+
+function renderLieBadge(fb: PixelBuffer, lie: string, club: ClubSpec): void {
+  const pct =
+    lie === 'rough'
+      ? Math.round(club.roughPenalty * 100)
+      : lie === 'bunker'
+        ? Math.round(club.bunkerPenalty * 100)
+        : 100;
+  const label = lie === 'bunker' ? 'SAND' : 'ROUGH';
+  const pctCol: ColorKey = pct >= 85 ? 'GOLD' : pct >= 70 ? 'WHITE' : 'CAP_RED';
+  const borderCol: ColorKey = lie === 'bunker' ? 'SAND' : 'ROUGH_GREEN';
+
+  const x = 6;
+  const y = 324;
+  const w = 38;
+  const h = 26;
+  fb.fillRect(x, y, w, h, 'NAVY');
+  fb.strokeRect(x, y, w, h, borderCol);
+  drawSmallTextCentered(fb, label, x + 19, y + 4, borderCol, 6);
+  drawSmallTextCentered(fb, `${pct}%`, x + 19, y + 15, pctCol, 6);
 }
 
 function renderBallStriker(fb: PixelBuffer, spin: SpinType, interactive: boolean): void {

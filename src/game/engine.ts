@@ -818,6 +818,10 @@ export class GolfEngine {
           this.audio.playBounce(ev.terrain === 'bunker');
         } else if (ev.type === 'tree_hit') {
           this.audio.playTreeHit();
+          this.showShotCallout('TREE HIT!', 'CAP_RED', 1.2);
+        } else if (ev.type === 'leaf_graze') {
+          this.audio.playLeafRustle();
+          this.showShotCallout('LEAVES!', 'FAIRWAY', 1.1);
         } else if (ev.type === 'lip_out') {
           this.audio.playLipOut();
           this.showShotCallout('LIP OUT!', 'CAP_RED', 1.5);

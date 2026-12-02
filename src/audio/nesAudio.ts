@@ -168,6 +168,10 @@ export class NesAudio {
     this.tone(190, 0.07, 'square', 0.09, 0, 85);
   }
 
+  playLeafRustle(): void {
+    this.noise(0.11, 0.075, 1900);
+  }
+
   playWaterSplash(): void {
     this.noise(0.28, 0.12, 950);
     this.tone(360, 0.18, 'square', 0.05, 0.04, 120);

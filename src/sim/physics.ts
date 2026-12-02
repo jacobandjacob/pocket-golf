@@ -36,6 +36,7 @@ export interface BallState {
 export type PhysicsEvent =
   | { type: 'bounce'; terrain: TerrainType }
   | { type: 'tree_hit' }
+  | { type: 'leaf_graze' }
   | { type: 'water' }
   | { type: 'ob' }
   | { type: 'lip_out' }
@@ -194,7 +195,8 @@ export function launchBall(
   let vz = 0;
   let spin = strikeGrade === 'perfect' || strikeGrade === 'nice' ? 0 : clampedAcc * club.curveFactor * 1.45;
   if (!club.isPutter) {
-    const shapeAmt = isSuper ? 1.15 : 0.82;
+    const lieSpinMult = ball.lie === 'rough' ? 0.68 : ball.lie === 'bunker' ? 0.5 : 1.0;
+    const shapeAmt = (isSuper ? 1.15 : 0.82) * lieSpinMult;
     if (activeSpin === 'draw') spin -= shapeAmt; // bends left
     else if (activeSpin === 'fade') spin += shapeAmt; // bends right
   }
@@ -291,17 +293,31 @@ export function stepBallPhysics(
     ball.y += (ball.vy * dt) / mpp;
     ball.z += ball.vz * dt;
 
-    // Tree canopy collision check (low flight hitting tree trunks/crowns)
-    if (ball.z > 0.8 && ball.z < 11 && ball.bounces === 0) {
+    // Hot Shots fair tree collision:
+    // - Escape grace (distFromLaunch > 5px) so trees beside your ball never clothesline recovery shots!
+    // - High-loft irons/wedges loft cleanly OVER canopy (z >= 8.5m)!
+    // - Tight inner trunk knock (r=1.1px, z<5.5m) vs. forgiving outer foliage graze (r=1.7px, z<8.5m)!
+    const distFromLaunchPx = Math.hypot(ball.x - ball.lastSafePos.x, ball.y - ball.lastSafePos.y);
+    if (distFromLaunchPx > 5.0 && ball.z > 0.8 && ball.z < 8.5 && ball.bounces === 0) {
       for (const t of hole.trees) {
         const dx = ball.x - t.x;
         const dy = ball.y - t.y;
-        if (dx * dx + dy * dy < 6.25) {
-          ball.vx *= 0.25;
-          ball.vy *= 0.25;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 1.21 && ball.z < 5.5) {
+          // Solid inner trunk knock
+          ball.vx *= 0.38;
+          ball.vy *= 0.38;
           ball.vz = Math.min(ball.vz, 1.5);
           ball.bounces++;
           events.push({ type: 'tree_hit' });
+          break;
+        } else if (d2 < 2.89) {
+          // Outer foliage graze: slows ball with leaf rustle without brick-walling it dead!
+          ball.vx *= 0.64;
+          ball.vy *= 0.64;
+          ball.vz *= 0.68;
+          ball.bounces++;
+          events.push({ type: 'leaf_graze' });
           break;
         }
       }
