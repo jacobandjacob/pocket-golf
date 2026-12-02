@@ -222,23 +222,31 @@ async function run() {
       window.__golf.step(20); // ~0.33s downswing
       const s3 = window.__golf.pressAction(); // Tap 3: hit!
 
-      // Apex grace check: let backswing hit 100% apex, then tap 6 frames (~100ms) later
+      // Over-Swing penalty check: failing to stop backswing slams wall -> sets overSwung=true & safeHalfWidth=0!
       window.__golf.loadHole(1);
       window.__golf.pressAction(); // Tap 1
       let sa = window.__golf.getState();
       for (let i = 0; i < 120 && sa.meterPhase === 'power'; i++) {
         sa = window.__golf.step(1);
       }
-      window.__golf.step(6); // 100ms after auto-apex
-      const afterLateTap2 = window.__golf.pressAction(); // Should absorb as confirming 100%, NOT launch!
+      const overSwingTriggered = sa.overSwung === true && sa.safeHalfWidth === 0;
+      window.__golf.step(4); // ~66ms after wall-slam
+      const afterLateTap2 = window.__golf.pressAction(); // Grace window absorbs slightly-late Tap 2, still overSwung!
+
+      // Club/Lie dynamic impact zone check: PW wider than 1W!
+      window.__golf.loadHole(1);
+      const driverSafe = window.__golf.setClub('1W').safeHalfWidth;
+      const wedgeSafe = window.__golf.setClub('PW').safeHalfWidth;
 
       return {
         startedIdle: s0.meterPhase === 'idle',
         tap1StartsBackswing: s1.meterPhase === 'power',
         tap2StopsBackswing: s2.meterPhase === 'accuracy',
         tap3HitsBall: s3.inFlight === true && s3.stroke === 1,
+        overSwingTriggered,
         apexGracePreventsPrematureHit:
           afterLateTap2.meterPhase === 'accuracy' && afterLateTap2.inFlight === false,
+        wedgeWiderThanDriver: wedgeSafe > driverSafe,
       };
     });
 

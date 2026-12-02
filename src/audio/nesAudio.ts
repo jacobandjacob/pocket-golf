@@ -102,6 +102,45 @@ export class NesAudio {
     this.tone(880, 0.045, 'square', 0.065);
   }
 
+  playOverSwingWarn(): void {
+    this.tone(220, 0.07, 'square', 0.08, 0, 165);
+    this.tone(185, 0.08, 'square', 0.08, 0.06, 130);
+  }
+
+  playPerfectImpact(): void {
+    // Classic Hot Shots Golf ascending sparkle chime!
+    this.tone(880, 0.055, 'square', 0.075, 0);
+    this.tone(1174, 0.055, 'square', 0.075, 0.045);
+    this.tone(1760, 0.11, 'square', 0.085, 0.09);
+  }
+
+  playFastMiss(): void {
+    // Rabbit zippy high chirp
+    this.tone(720, 0.07, 'square', 0.065, 0, 1080);
+  }
+
+  playSlowMiss(): void {
+    // Turtle sluggish descending boop
+    this.tone(330, 0.11, 'square', 0.07, 0, 180);
+  }
+
+  playShank(): void {
+    // Skull chunky duff
+    this.noise(0.14, 0.12, 550);
+    this.tone(140, 0.14, 'square', 0.09, 0, 68);
+  }
+
+  playLipOut(): void {
+    // Metallic cup rim clank!
+    this.tone(1240, 0.04, 'square', 0.08, 0);
+    this.tone(620, 0.09, 'triangle', 0.09, 0.04, 340);
+  }
+
+  playNiceOn(): void {
+    this.tone(659, 0.07, 'square', 0.065, 0);
+    this.tone(987, 0.11, 'square', 0.075, 0.07);
+  }
+
   playSwingHit(isPutt: boolean, isBunker: boolean): void {
     if (isPutt) {
       this.tone(310, 0.05, 'triangle', 0.1, 0, 140);

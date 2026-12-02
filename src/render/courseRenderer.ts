@@ -7,7 +7,7 @@ import {
   MAP_W,
   RasterizedHole,
 } from '../data/holes';
-import { BallState } from '../sim/physics';
+import { BallState, computeFlatPuttPower, StrikeGrade } from '../sim/physics';
 import {
   ALL_FONT_SAMPLE_ROWS,
   drawSmallText,
@@ -44,10 +44,16 @@ export interface RenderState {
   holeScores: readonly (number | null)[];
   holePars: readonly number[];
   meterPhase: MeterPhase;
-  /** 0..27 tick index where 19-20 is the white sweet spot, 0 is 100% power, 27 is max late slice */
+  /** 0..27 tick index: 0..2 OVER-SWING (red), 3..20 power runway (3=100%), 20 PERFECT PINK core */
   meterTick: number;
   lockedPowerTick: number | null;
   lockedAccTick: number | null;
+  /** Dynamic safe impact half-width in ticks around METER_PERFECT_TICK (shrinks on 1W, rough, bunker, over-swing!) */
+  safeHalfWidth: number;
+  overSwung: boolean;
+  lastStrikeGrade: StrikeGrade | null;
+  shotCalloutText: string | null;
+  shotCalloutColor: ColorKey;
   golferFrame: SwingFrame;
   /** 0..1 visual arc progress of the launched ball soaring into the sunny bottom-half sky */
   skyBallProgress: number;
@@ -60,8 +66,12 @@ export interface RenderState {
 }
 
 export const METER_TICKS = 28;
-export const METER_SWEET_LEFT = 19;
-export const METER_SWEET_RIGHT = 20;
+export const METER_OVERSWING_MAX_TICK = 2; // ticks 0..2 = red OVER-SWING zone!
+export const METER_MAX_POWER_TICK = 3; // tick 3 = crisp 100% power peak
+export const METER_PERFECT_TICK = 20; // tick 20 = 1-tick PINK Perfect Impact core!
+// Keep compatibility aliases for existing references
+export const METER_SWEET_LEFT = METER_PERFECT_TICK;
+export const METER_SWEET_RIGHT = METER_PERFECT_TICK;
 
 // Layout Y bands for 192x384 portrait canvas
 export const HUD_H = 22;
@@ -336,16 +346,32 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
     6,
   );
 
-  // Readable directional slope arrows across the zoomed green (hidden during cup celebration)
+  // Animated Hot Shots flowing slope indicators across the zoomed green (speed = steepness!)
   const { greenSlope } = state.hole.def;
+  const slopeMag = Math.hypot(greenSlope.x, greenSlope.y);
   const slopeGlyph = windArrowGlyph(greenSlope.x, greenSlope.y, 0.04);
   if (!state.isHoled) {
-    for (let gy = gcy - 40; gy <= gcy + 40; gy += 26) {
-      for (let gx = gcx - 48; gx <= gcx + 48; gx += 32) {
+    const flowPhase = (state.frameCount * Math.max(0.12, slopeMag * 0.55)) % 14;
+    const ux = slopeMag > 0.01 ? greenSlope.x / slopeMag : 0;
+    const uy = slopeMag > 0.01 ? greenSlope.y / slopeMag : 0;
+
+    for (let gy = gcy - 44; gy <= gcy + 44; gy += 22) {
+      for (let gx = gcx - 52; gx <= gcx + 52; gx += 26) {
         const dx = (gx - gcx) / (rx - 10);
         const dy = (gy - gcy) / (ry - 14);
         if (dx * dx + dy * dy <= 0.85) {
-          drawSmallText(fb, slopeGlyph, gx - 2, gy - 3, 'FAIRWAY', 6);
+          // Static faint grid anchor dot
+          fb.setPixel(gx, gy, 'DEEP_GREEN');
+          // Flowing bright slope bead moving continuously in break direction!
+          const fx = Math.round(gx + ux * (flowPhase - 7));
+          const fy = Math.round(gy + uy * (flowPhase - 7));
+          const fdx = (fx - gcx) / (rx - 4);
+          const fdy = (fy - gcy) / (ry - 6);
+          if (fdx * fdx + fdy * fdy <= 0.92) {
+            fb.fillRect(fx, fy, 2, 2, slopeMag > 0.42 ? 'GOLD' : 'FAIRWAY');
+            // Tiny trailing tail pixel so direction reads instantly even in a still screenshot!
+            fb.setPixel(Math.round(fx - ux * 2), Math.round(fy - uy * 2), 'FAIRWAY');
+          }
         }
       }
     }
@@ -361,8 +387,9 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
   const ballX = Math.max(vx + 8, Math.min(vx + vw - 8, toZoomX(state.ball.x)));
   const ballY = Math.max(vy + 18, Math.min(vy + vh - 14, toZoomY(state.ball.y)));
 
-  // Cup hole
-  fb.fillCircle(cupX, cupY, 4, 'VOID');
+  // Cup hole (r=3 zoomed px @ 3.6x = 0.83 map px — strictly smaller than 1.2px capture radius so
+  // any ball that visually enters or touches the black cup is GUARANTEED to drop in!)
+  fb.fillCircle(cupX, cupY, 3, 'VOID');
   fb.setPixel(cupX - 1, cupY - 1, 'DEEP_GREEN');
 
   if (state.isHoled) {
@@ -385,11 +412,24 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
     fb.setPixel(ballX + 1, ballY + 1, 'NAVY');
   }
 
-  // Slope legend footer (hidden during holed celebration so banner shines cleanly)
+  // Slope + Uphill/Downhill elevation legend footer (Hot Shots green read!)
   if (!state.isHoled) {
-    const slopeStrength = Math.round(Math.hypot(greenSlope.x, greenSlope.y) * 10);
-    fb.fillRect(gcx - 36, vy + vh - 13, 72, 11, 'NAVY');
-    drawSmallTextCentered(fb, `SLOPE ${slopeGlyph}${slopeStrength}`, gcx, vy + vh - 11, 'GOLD', 6);
+    const slopeStrength = Math.max(1, Math.round(slopeMag * 10));
+    // Compute elevation component along ball -> cup vector:
+    // If greenSlope opposes ball->cup (dot < 0), ball is rolling UPHILL!
+    const toCupX = state.hole.def.cup.x - state.ball.x;
+    const toCupY = state.hole.def.cup.y - state.ball.y;
+    const toCupLen = Math.hypot(toCupX, toCupY);
+    let elevTag = 'FLAT';
+    if (toCupLen > 0.2) {
+      const dot = (greenSlope.x * toCupX + greenSlope.y * toCupY) / toCupLen;
+      if (dot < -0.10) elevTag = 'UP';
+      else if (dot > 0.10) elevTag = 'DN';
+    }
+    const footerStr = `SLOPE ${slopeGlyph}${slopeStrength} · ${elevTag}`;
+    const fw = Math.min(vw - 8, footerStr.length * 6 + 10);
+    fb.fillRect(gcx - Math.floor(fw / 2), vy + vh - 13, fw, 11, 'NAVY');
+    drawSmallTextCentered(fb, footerStr, gcx, vy + vh - 11, 'GOLD', 6);
   }
 }
 
@@ -491,9 +531,9 @@ function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
     }
   }
 
-  // Hero 7-Frame Chunky Pixel Golfer (scale=3 -> 54x93px, feet grounded at y=354!)
+  // Hero 7-Frame Chunky Pixel Golfer (scale=3 -> 54x93px, feet grounded at y=350 for clean daylight above putting flag pin!)
   const golferX = 76;
-  const groundY = 354;
+  const groundY = 350;
   drawGolfer(fb, golferX, groundY, state.golferFrame, 3, state.isPuttingView && !state.isHoled);
 
   // Ball sitting crisp on grass ONLY when player still needs to hit it (NEVER when holed!)
@@ -513,13 +553,22 @@ function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
   } else {
     // Live crisp 1-line cue pill tucked neatly at top of sunny sky
     renderSceneCuePill(fb, state);
-    // Wide 28-tick 3-click meter bar embedded cleanly along bottom grass
+    // Crisp Hot Shots strike callout ("PERFECT IMPACT!", "FAST! HOOK", "SLOW! SLICE", "SHANK!", "NICE ON!", "LIP OUT!")
+    if (state.shotCalloutText) {
+      const cw = Math.min(182, state.shotCalloutText.length * 6 + 12);
+      const cx = Math.floor((NES_WIDTH - cw) / 2);
+      const cy = SCENE_Y + 19;
+      fb.fillRect(cx, cy, cw, 11, 'NAVY');
+      fb.strokeRect(cx, cy, cw, 11, state.shotCalloutColor);
+      drawSmallTextCentered(fb, state.shotCalloutText, NES_WIDTH / 2, cy + 2, state.shotCalloutColor, 6);
+    }
+    // Wide 28-tick Hot Shots meter bar embedded cleanly along bottom grass
     renderWideMeterBar(fb, state);
   }
 }
 
 function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
-  let text = state.isPuttingView ? '2-TAP PUTT: TAP SCENE' : 'TAP 1: START BACKSWING';
+  let text = state.isPuttingView ? '2-TAP PUTT: AIM TO FLAG' : 'TAP 1: START BACKSWING';
   let col: ColorKey = 'WHITE';
 
   if (state.bannerText && !state.ball.inFlight && state.meterPhase === 'idle') {
@@ -530,71 +579,124 @@ function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
     text = `IN FLIGHT · ${rem}m`;
     col = 'GOLD';
   } else if (state.meterPhase === 'power') {
-    text = state.isPuttingView ? 'TAP 2: HIT PUTT!' : 'TAP 2: STOP BACKSWING';
+    text = state.isPuttingView ? 'TAP 2: HIT PUTT!' : 'TAP 2: STOP BEFORE RED!';
     col = 'GOLD';
   } else if (state.meterPhase === 'accuracy') {
-    text = 'TAP 3: HIT ON WHITE!';
-    col = 'GOLD';
+    text = state.overSwung ? 'OVER-SWUNG! HIT PINK!' : 'TAP 3: HIT PINK/WHITE!';
+    col = state.overSwung ? 'CAP_RED' : 'PERFECT_PINK';
   }
 
   const w = Math.min(184, text.length * 6 + 10);
   const x = Math.floor((NES_WIDTH - w) / 2);
   const y = SCENE_Y + 4;
   fb.fillRect(x, y, w, 11, 'NAVY');
-  fb.strokeRect(x, y, w, 11, state.meterPhase === 'idle' ? 'WHITE' : 'GOLD');
+  fb.strokeRect(x, y, w, 11, state.meterPhase === 'idle' ? 'WHITE' : col);
   drawSmallTextCentered(fb, text, NES_WIDTH / 2, y + 2, col, 6);
 }
 
 function renderWideMeterBar(fb: PixelBuffer, state: RenderState): void {
-  // Wide crisp 28-tick bar across bottom of golfer scene: x=12..180 (w=168), y=363..374 (h=11)
+  // Wide crisp 28-tick Hot Shots Golf meter bar:
+  // - Ticks 0..2: RED Over-Swing danger zone (full swings only!)
+  // - Tick 3: Crisp 100% power peak line
+  // - Ticks 3..20: Power runway
+  // - Tick 20: 1-tick PERFECT PINK core!
+  // - Ticks [20-safeHalf .. 20+safeHalf]: Dynamic WHITE safe impact zone (shrinks on 1W/rough/bunker/over-swing!)
   const startX = 12;
   const barY = 363;
   const barH = 11;
 
   // Crisp navy frame tray
   fb.fillRect(startX - 3, barY - 3, METER_TICKS * 6 + 5, barH + 6, 'NAVY');
-  fb.strokeRect(startX - 3, barY - 3, METER_TICKS * 6 + 5, barH + 6, 'WHITE');
+  fb.strokeRect(startX - 3, barY - 3, METER_TICKS * 6 + 5, barH + 6, state.overSwung ? 'CAP_RED' : 'WHITE');
+
+  const safeMin = METER_PERFECT_TICK - state.safeHalfWidth;
+  const safeMax = METER_PERFECT_TICK + state.safeHalfWidth;
 
   for (let i = 0; i < METER_TICKS; i++) {
     const tx = startX + i * 6;
-    const isSweet = i === METER_SWEET_LEFT || i === METER_SWEET_RIGHT;
-    let col: ColorKey = isSweet ? 'WHITE' : i > METER_SWEET_RIGHT ? 'DARK_BLUE' : 'HUD_BLUE';
+    const isOverSwingZone = !state.isPuttingView && i <= METER_OVERSWING_MAX_TICK;
+    const isPerfect = i === METER_PERFECT_TICK;
+    const isSafe = !state.isPuttingView && i >= safeMin && i <= safeMax && !isPerfect;
+
+    let col: ColorKey = isPerfect
+      ? 'PERFECT_PINK'
+      : isSafe
+        ? 'WHITE'
+        : isOverSwingZone
+          ? 'CAP_RED'
+          : i > METER_PERFECT_TICK
+            ? 'DARK_BLUE'
+            : 'HUD_BLUE';
 
     if (state.meterPhase !== 'idle') {
       if (state.isPuttingView) {
-        if (i <= METER_SWEET_LEFT && i >= state.meterTick) {
-          col = isSweet ? 'WHITE' : 'GOLD';
+        if (i <= METER_PERFECT_TICK && i >= state.meterTick) {
+          col = isPerfect ? 'PERFECT_PINK' : 'GOLD';
         }
       } else {
         if (state.meterPhase === 'power') {
-          if (i <= METER_SWEET_LEFT && i >= state.meterTick) {
-            col = isSweet ? 'WHITE' : 'SKY_BLUE';
+          if (i <= METER_PERFECT_TICK && i >= state.meterTick) {
+            if (isOverSwingZone) col = 'CAP_RED';
+            else if (isPerfect) col = 'PERFECT_PINK';
+            else if (isSafe) col = 'WHITE';
+            else col = 'SKY_BLUE';
           }
         } else if (state.meterPhase === 'accuracy' || state.meterPhase === 'locked') {
-          if (state.lockedPowerTick !== null && i <= METER_SWEET_LEFT && i >= state.lockedPowerTick) {
-            col = i === state.lockedPowerTick ? 'WHITE' : 'SKY_BLUE';
-          }
-          if (i === state.meterTick) {
-            col = i > METER_SWEET_RIGHT + 1 ? 'CAP_RED' : 'GOLD';
+          if (state.lockedPowerTick !== null && i <= METER_PERFECT_TICK && i >= state.lockedPowerTick) {
+            if (i === state.lockedPowerTick) {
+              col = state.overSwung ? 'CAP_RED' : 'GOLD';
+            } else if (!isPerfect && !isSafe) {
+              col = isOverSwingZone ? 'CAP_RED' : 'SKY_BLUE';
+            }
           }
           if (state.lockedAccTick !== null && i === state.lockedAccTick) {
-            col = Math.abs(i - METER_SWEET_LEFT) <= 1 ? 'GOLD' : 'CAP_RED';
+            col =
+              state.lastStrikeGrade === 'perfect'
+                ? 'PERFECT_PINK'
+                : state.lastStrikeGrade === 'nice'
+                  ? 'GOLD'
+                  : 'CAP_RED';
           }
         }
       }
+
       if (i === state.meterTick && state.meterPhase !== 'locked') {
-        col = state.meterPhase === 'accuracy' && i > METER_SWEET_RIGHT + 1 ? 'CAP_RED' : 'GOLD';
+        const outsideSafe = state.meterPhase === 'accuracy' && (i < safeMin || i > safeMax);
+        col = outsideSafe ? 'CAP_RED' : 'GOLD';
       }
     }
 
     fb.fillRect(tx, barY, 5, barH, col);
   }
 
+  // Crisp 100% power peak divider line at tick 3 (full swings)
+  if (!state.isPuttingView) {
+    const peakX = startX + METER_MAX_POWER_TICK * 6 - 1;
+    fb.fillRect(peakX, barY - 3, 1, barH + 6, 'GOLD');
+  } else {
+    // Hot Shots Putting Flag Pin (🚩) directly on the putting bar at exact flat-distance power!
+    const distM = distanceMeters(state.hole, state.ball, state.hole.def.cup);
+    const flatPower = computeFlatPuttPower(distM, state.club.maxTotalMeters);
+    const flagTick = Math.max(
+      1,
+      Math.min(METER_PERFECT_TICK - 1, Math.round(METER_PERFECT_TICK - flatPower * (METER_PERFECT_TICK - 1))),
+    );
+    const fx = startX + flagTick * 6 + 2;
+    // Flag pole standing crisply on top of the putting bar + crimson pennant!
+    fb.fillRect(fx, barY - 10, 1, 10, 'WHITE');
+    fb.fillRect(fx + 1, barY - 10, 5, 3, 'CAP_RED');
+    fb.fillRect(fx + 1, barY - 7, 3, 1, 'CAP_RED');
+    // Subtle vertical notch inside bar so flat-power tick is unmistakable
+    fb.fillRect(fx, barY, 1, barH, 'WHITE');
+  }
+
   // Crisp sliding GOLD caret directly above the active tick during backswing & downswing!
   if (state.meterPhase === 'power' || state.meterPhase === 'accuracy') {
     const cx = startX + state.meterTick * 6 + 2;
-    const caretCol: ColorKey =
-      state.meterPhase === 'accuracy' && state.meterTick > METER_SWEET_RIGHT + 1 ? 'CAP_RED' : 'GOLD';
+    const isDanger =
+      (state.meterPhase === 'power' && !state.isPuttingView && state.meterTick <= METER_OVERSWING_MAX_TICK) ||
+      (state.meterPhase === 'accuracy' && state.meterTick > safeMax);
+    const caretCol: ColorKey = isDanger ? 'CAP_RED' : 'GOLD';
     fb.fillRect(cx - 2, barY - 6, 5, 1, caretCol);
     fb.fillRect(cx - 1, barY - 5, 3, 1, caretCol);
     fb.setPixel(cx, barY - 4, caretCol);

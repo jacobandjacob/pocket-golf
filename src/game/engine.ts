@@ -15,14 +15,16 @@ import {
   AIM_LEFT_BOX,
   AIM_RIGHT_BOX,
   DIVIDER_Y,
-  METER_SWEET_LEFT,
-  METER_SWEET_RIGHT,
+  METER_MAX_POWER_TICK,
+  METER_OVERSWING_MAX_TICK,
+  METER_PERFECT_TICK,
   METER_TICKS,
   MeterPhase,
   renderFrame,
   RenderState,
 } from '../render/courseRenderer';
 import { SwingFrame } from '../render/golferSprites';
+import { ColorKey } from '../render/palette';
 import { PixelBuffer } from '../render/pixelBuffer';
 import {
   BallState,
@@ -32,6 +34,7 @@ import {
   launchBall,
   ShotModifier,
   stepBallPhysics,
+  StrikeGrade,
 } from '../sim/physics';
 
 export interface PublicGolfState {
@@ -48,6 +51,9 @@ export interface PublicGolfState {
   inFlight: boolean;
   meterPhase: MeterPhase;
   meterTick: number;
+  overSwung: boolean;
+  safeHalfWidth: number;
+  lastStrikeGrade: StrikeGrade | null;
   golferFrame: SwingFrame;
   ballX: number;
   ballY: number;
@@ -76,11 +82,18 @@ export class GolfEngine {
   holeScores: (number | null)[] = HOLE_DEFS.map(() => null);
 
   meterPhase: MeterPhase = 'idle';
-  meterPos = METER_SWEET_LEFT;
+  meterPos = METER_PERFECT_TICK;
   meterVel = 0;
   lockedPowerTick: number | null = null;
   lockedAccTick: number | null = null;
-  /** Grace window (sec) after hitting 100% apex so a slightly-late Tap 2 never misfires as Tap 3 */
+  /** True when Tap 2 entered the red OVER-SWING zone or slammed the left wall */
+  overSwung = false;
+  lastStrikeGrade: StrikeGrade | null = null;
+  shotCalloutText: string | null = null;
+  shotCalloutColor: ColorKey = 'GOLD';
+  shotCalloutTimer = 0;
+  private shotStartLie = 'tee';
+  /** Grace window (sec) after wall-slam so a slightly-late Tap 2 never misfires as Tap 3 */
   apexGraceTimer = 0;
   /** Last real-time pointer/key tap timestamp (ms) to prevent accidental multi-fire bounce */
   private lastTapMs = 0;
@@ -148,8 +161,10 @@ export class GolfEngine {
       this.golferFrame = 4;
       this.postImpactTimer = 0.01;
       this.meterPhase = 'locked';
-      this.lockedPowerTick = 2;
-      this.lockedAccTick = METER_SWEET_LEFT;
+      this.lockedPowerTick = 4;
+      this.lockedAccTick = METER_PERFECT_TICK;
+      this.lastStrikeGrade = 'perfect';
+      this.showShotCallout('PERFECT IMPACT!', 'PERFECT_PINK', 2.0);
       this.step(42);
     } else if (stateParam === 'bunker') {
       let bx = 135;
@@ -207,9 +222,13 @@ export class GolfEngine {
     this.ball = createInitialBall(this.hole);
     this.stroke = 0;
     this.meterPhase = 'idle';
-    this.meterPos = METER_SWEET_LEFT;
+    this.meterPos = METER_PERFECT_TICK;
     this.lockedPowerTick = null;
     this.lockedAccTick = null;
+    this.overSwung = false;
+    this.lastStrikeGrade = null;
+    this.shotCalloutText = null;
+    this.shotCalloutTimer = 0;
     this.golferFrame = 0;
     this.postImpactTimer = 0;
     this.skyBallProgress = 0;
@@ -247,6 +266,39 @@ export class GolfEngine {
 
   get isPuttingView(): boolean {
     return this.ball.lie === 'green';
+  }
+
+  /**
+   * Hot Shots Golf dynamic impact safe-zone half-width (ticks flanking METER_PERFECT_TICK):
+   * - Short wedges on fairway: generous 2 ticks each side (5 total)
+   * - Drivers (1W/3W) & long irons: tighter 1 tick each side (3 total)
+   * - Rough: shrinks by 1
+   * - Bunker: SW keeps 1; other clubs drop to 0 (pink-only!)
+   * - Over-Swung: drops to 0 (pink-or-bust!)
+   */
+  getSafeImpactHalfWidth(): number {
+    if (this.isPuttingView) return 0;
+    if (this.overSwung) return 0;
+
+    let base = 1;
+    if (this.clubId === 'PW' || this.clubId === 'SW' || this.clubId === '9I') {
+      base = 2;
+    } else if (this.clubId === '1W' || this.clubId === '3W') {
+      base = 1;
+    }
+
+    if (this.ball.lie === 'rough') {
+      base = Math.max(0, base - 1);
+    } else if (this.ball.lie === 'bunker') {
+      base = this.clubId === 'SW' ? 1 : 0;
+    }
+    return base;
+  }
+
+  private showShotCallout(text: string, color: ColorKey, seconds = 1.6): void {
+    this.shotCalloutText = text;
+    this.shotCalloutColor = color;
+    this.shotCalloutTimer = seconds;
   }
 
   setAim(deg: number): void {
@@ -404,12 +456,16 @@ export class GolfEngine {
     if (this.ball.inFlight) return;
 
     if (this.meterPhase === 'idle') {
-      // TAP 1: Start smooth, readable backswing (~1.1s for full power)
+      // TAP 1: Start smooth, readable backswing (~1.05s from tick 20 to 100% peak at tick 3)
       this.meterPhase = 'power';
-      this.meterPos = METER_SWEET_LEFT;
+      this.meterPos = METER_PERFECT_TICK;
       this.meterVel = this.isPuttingView ? -15 : -17;
       this.lockedPowerTick = null;
       this.lockedAccTick = null;
+      this.overSwung = false;
+      this.lastStrikeGrade = null;
+      this.shotCalloutText = null;
+      this.shotCalloutTimer = 0;
       this.apexGraceTimer = 0;
       this.golferFrame = 1; // Takeaway!
       this.audio.playMeterStart();
@@ -419,70 +475,127 @@ export class GolfEngine {
 
     if (this.meterPhase === 'power') {
       // TAP 2: Stop backswing & lock power!
-      const pTick = Math.max(0, Math.min(METER_SWEET_LEFT - 1, Math.round(this.meterPos)));
+      const pTick = Math.max(0, Math.min(METER_PERFECT_TICK - 1, Math.round(this.meterPos)));
       this.lockedPowerTick = pTick;
-      const power = Math.max(0.12, (METER_SWEET_LEFT - pTick) / METER_SWEET_LEFT);
 
       if (this.isPuttingView) {
-        this.executeShot(power, 0);
+        const puttPower = Math.max(0.08, (METER_PERFECT_TICK - pTick) / (METER_PERFECT_TICK - 1));
+        this.executeShot(puttPower, 0, 'nice');
       } else {
+        const isOver = pTick <= METER_OVERSWING_MAX_TICK;
+        this.overSwung = isOver;
         this.meterPhase = 'accuracy';
-        this.meterVel = 20; // Crisp, trackable ~1.0s return sweep to white sweet spot
+        // Over-swing whips the downswing back +38% faster & shrinks impact zone to pink-only!
+        this.meterVel = isOver ? 29 : 21;
         this.apexGraceTimer = 0;
         this.golferFrame = 3; // Top Coil!
-        this.audio.playMeterLock();
+        if (isOver) {
+          this.audio.playOverSwingWarn();
+          this.showShotCallout('OVER-SWING!', 'CAP_RED', 1.2);
+        } else {
+          this.audio.playMeterLock();
+        }
         this.emitUi();
       }
       return;
     }
 
     if (this.meterPhase === 'accuracy') {
-      // If we just auto-reversed at 100% apex within the grace window, treat this slightly-late Tap 2
-      // as confirming 100% power rather than firing a premature hook!
+      // If we just slammed the over-swing wall within 160ms, absorb a slightly-late Tap 2
+      // (player still suffers the Over-Swing fast return & tiny pink-only zone!)
       if (this.apexGraceTimer > 0) {
         this.apexGraceTimer = 0;
-        this.audio.playMeterLock();
         return;
       }
 
-      // TAP 3: Hit the ball!
+      // TAP 3: Evaluate Hot Shots 3-tier strike (PERFECT / NICE / FAST / SLOW / SHANK)!
       const accTick = Math.max(0, Math.min(METER_TICKS - 1, Math.round(this.meterPos)));
       this.lockedAccTick = accTick;
-      const pTick = this.lockedPowerTick ?? 4;
-      const power = Math.max(0.12, (METER_SWEET_LEFT - pTick) / METER_SWEET_LEFT);
-      let accuracy = 0;
-      if (accTick < METER_SWEET_LEFT) {
-        accuracy = -Math.min(1, (METER_SWEET_LEFT - accTick) / 6);
-      } else if (accTick > METER_SWEET_RIGHT) {
-        accuracy = Math.min(1, (accTick - METER_SWEET_RIGHT) / 5);
-      }
-      this.executeShot(power, accuracy);
+      const power = this.computeLockedSwingPower();
+      const { accuracy, grade } = this.evaluateStrike(accTick);
+      this.executeShot(power, accuracy, grade);
     }
   }
 
-  triggerDeterministicSwing(power: number, accuracy = 0): void {
+  private computeLockedSwingPower(): number {
+    const pTick = this.lockedPowerTick ?? 6;
+    if (pTick <= METER_OVERSWING_MAX_TICK) {
+      return 1.03; // Risky over-swing bomber power
+    }
+    const span = METER_PERFECT_TICK - METER_MAX_POWER_TICK; // 17 ticks
+    return Math.max(0.12, Math.min(1.0, (METER_PERFECT_TICK - pTick) / span));
+  }
+
+  private evaluateStrike(accTick: number): { accuracy: number; grade: StrikeGrade } {
+    const delta = accTick - METER_PERFECT_TICK;
+    const absDelta = Math.abs(delta);
+    const safeHalf = this.getSafeImpactHalfWidth();
+
+    if (absDelta === 0) {
+      return { accuracy: 0, grade: 'perfect' };
+    }
+    if (absDelta <= safeHalf) {
+      return { accuracy: 0, grade: 'nice' };
+    }
+    if (absDelta >= 6) {
+      return { accuracy: delta < 0 ? -1.0 : 1.0, grade: 'shank' };
+    }
+    if (delta < 0) {
+      // Early Tap 3 -> FAST! (Rabbit hook left)
+      const severity = Math.min(1.0, (absDelta - safeHalf) / 4.2);
+      return { accuracy: -(0.35 + severity * 0.65), grade: 'fast' };
+    }
+    // Late Tap 3 -> SLOW! (Turtle slice right)
+    const severity = Math.min(1.0, (absDelta - safeHalf) / 4.0);
+    return { accuracy: 0.35 + severity * 0.65, grade: 'slow' };
+  }
+
+  triggerDeterministicSwing(power: number, accuracy = 0, grade: StrikeGrade = 'nice'): void {
     if (this.mode !== 'play') this.mode = 'play';
     this.bannerText = null;
     this.bannerSubtext = null;
     this.bannerTimer = 0;
     this.pendingNextHole = false;
-    this.lockedPowerTick = Math.max(0, Math.round(METER_SWEET_LEFT * (1 - power)));
-    this.lockedAccTick = Math.round(METER_SWEET_LEFT + accuracy * 5);
-    this.executeShot(power, accuracy);
+    this.overSwung = false;
+    const span = METER_PERFECT_TICK - METER_MAX_POWER_TICK;
+    this.lockedPowerTick = Math.max(
+      METER_MAX_POWER_TICK,
+      Math.round(METER_PERFECT_TICK - power * span),
+    );
+    this.lockedAccTick = Math.round(METER_PERFECT_TICK + accuracy * 5);
+    this.executeShot(power, accuracy, grade);
   }
 
-  private executeShot(power: number, accuracy: number): void {
+  private executeShot(power: number, accuracy: number, grade: StrikeGrade): void {
     const club = getClubById(this.clubId);
     const wasBunker = this.ball.lie === 'bunker';
+    this.shotStartLie = this.ball.lie;
     this.stroke += 1;
     this.meterPhase = 'locked';
+    this.lastStrikeGrade = grade;
     this.golferFrame = 4; // Frame 4: IMPACT!
     this.postImpactTimer = 0;
     this.skyBallProgress = 0;
     this.lastEmittedFlightMeters = -1;
 
-    launchBall(this.ball, this.hole, club, power, accuracy, this.aimDeg, this.modifiers);
+    launchBall(this.ball, this.hole, club, power, accuracy, this.aimDeg, this.modifiers, grade);
     this.audio.playSwingHit(Boolean(club.isPutter), wasBunker);
+
+    if (!club.isPutter) {
+      if (grade === 'perfect') {
+        this.audio.playPerfectImpact();
+        this.showShotCallout('PERFECT IMPACT!', 'PERFECT_PINK', 1.8);
+      } else if (grade === 'fast') {
+        this.audio.playFastMiss();
+        this.showShotCallout('FAST! HOOK', 'GOLD', 1.5);
+      } else if (grade === 'slow') {
+        this.audio.playSlowMiss();
+        this.showShotCallout('SLOW! SLICE', 'SKY_BLUE', 1.5);
+      } else if (grade === 'shank') {
+        this.audio.playShank();
+        this.showShotCallout('SHANK!', 'CAP_RED', 1.6);
+      }
+    }
     this.emitUi();
   }
 
@@ -530,6 +643,14 @@ export class GolfEngine {
       }
     }
 
+    if (this.shotCalloutTimer > 0) {
+      this.shotCalloutTimer -= FIXED_DT;
+      if (this.shotCalloutTimer <= 0) {
+        this.shotCalloutTimer = 0;
+        this.shotCalloutText = null;
+      }
+    }
+
     // 7-frame post-impact progression: 4 (Impact) -> 5 (Follow-Through) -> 6 (Admire Shot!)
     if (this.ball.inFlight) {
       this.postImpactTimer += FIXED_DT;
@@ -546,7 +667,7 @@ export class GolfEngine {
     // Swing meter oscillation & backswing frames (0 -> 1 Takeaway -> 2 Backswing -> 3 Top Coil)
     if (this.meterPhase === 'power') {
       this.meterPos += this.meterVel * FIXED_DT;
-      const frac = Math.max(0, Math.min(1, (METER_SWEET_LEFT - this.meterPos) / METER_SWEET_LEFT));
+      const frac = Math.max(0, Math.min(1, (METER_PERFECT_TICK - this.meterPos) / METER_PERFECT_TICK));
       if (frac > 0.72) this.golferFrame = 3;
       else if (frac > 0.35) this.golferFrame = 2;
       else this.golferFrame = 1;
@@ -556,18 +677,20 @@ export class GolfEngine {
         if (this.isPuttingView) {
           this.meterVel = Math.abs(this.meterVel);
         } else {
-          // Reached 100% power apex: lock 100% and give a 220ms grace window so a slightly-late
-          // Tap 2 confirms power instead of misfiring as an early Tap 3 hook!
+          // HOT SHOTS OVER-SWING PENALTY! Failing to stop Tap 2 slams the red wall:
+          // faster return sweep (+38%), safe impact zone shrinks to 1-tick pink core ONLY!
           this.lockedPowerTick = 0;
+          this.overSwung = true;
           this.meterPhase = 'accuracy';
-          this.meterVel = 20;
-          this.apexGraceTimer = 0.22;
+          this.meterVel = 29;
+          this.apexGraceTimer = 0.16;
           this.golferFrame = 3;
-          this.audio.playMeterLock();
+          this.audio.playOverSwingWarn();
+          this.showShotCallout('OVER-SWING!', 'CAP_RED', 1.2);
           this.emitUi();
         }
-      } else if (this.isPuttingView && this.meterPos >= METER_SWEET_LEFT) {
-        this.meterPos = METER_SWEET_LEFT;
+      } else if (this.isPuttingView && this.meterPos >= METER_PERFECT_TICK) {
+        this.meterPos = METER_PERFECT_TICK;
         this.meterVel = -Math.abs(this.meterVel);
       }
     } else if (this.meterPhase === 'accuracy') {
@@ -575,14 +698,13 @@ export class GolfEngine {
         this.apexGraceTimer = Math.max(0, this.apexGraceTimer - FIXED_DT);
       }
       this.meterPos += this.meterVel * FIXED_DT;
-      // Stay cleanly coiled at Top Coil (Frame 3) throughout return sweep until Tap 3 triggers Frame 4 Impact!
       this.golferFrame = 3;
       if (this.meterPos >= METER_TICKS - 1) {
+        // Missed Tap 3 completely -> Skull SHANK duff!
         this.meterPos = METER_TICKS - 1;
         this.lockedAccTick = METER_TICKS - 1;
-        const pTick = this.lockedPowerTick ?? 4;
-        const rawPower = Math.max(0.12, (METER_SWEET_LEFT - pTick) / METER_SWEET_LEFT);
-        this.executeShot(rawPower * 0.75, 1.0);
+        const power = this.computeLockedSwingPower();
+        this.executeShot(power, 1.0, 'shank');
       }
     }
 
@@ -605,6 +727,9 @@ export class GolfEngine {
           this.audio.playBounce(ev.terrain === 'bunker');
         } else if (ev.type === 'tree_hit') {
           this.audio.playTreeHit();
+        } else if (ev.type === 'lip_out') {
+          this.audio.playLipOut();
+          this.showShotCallout('LIP OUT!', 'CAP_RED', 1.5);
         } else if (ev.type === 'water') {
           this.audio.playWaterSplash();
           this.stroke += 1;
@@ -634,18 +759,21 @@ export class GolfEngine {
           this.totalScore += this.stroke;
           this.totalParSoFar += this.hole.def.par;
 
+          const isChipIn = this.stroke > 1 && this.shotStartLie !== 'green';
           const callout =
             this.stroke === 1
               ? 'HOLE IN ONE!'
-              : diff <= -2
-                ? 'EAGLE!'
-                : diff === -1
-                  ? 'BIRDIE!'
-                  : diff === 0
-                    ? 'PAR!'
-                    : diff === 1
-                      ? 'BOGEY'
-                      : `+${diff} OVER`;
+              : isChipIn
+                ? 'CHIP IN!'
+                : diff <= -2
+                  ? 'EAGLE!'
+                  : diff === -1
+                    ? 'BIRDIE!'
+                    : diff === 0
+                      ? 'PAR!'
+                      : diff === 1
+                        ? 'BOGEY'
+                        : `+${diff} OVER`;
           this.pendingNextHole = true;
           this.meterPhase = 'idle';
           this.golferFrame = 6;
@@ -656,7 +784,12 @@ export class GolfEngine {
           this.showBanner(callout, nextHint, 0);
           this.emitUi();
         } else if (ev.type === 'stopped') {
+          const landedOnGreenFromOff = ev.terrain === 'green' && this.shotStartLie !== 'green';
           this.resetReadyForNextShot();
+          if (landedOnGreenFromOff) {
+            this.audio.playNiceOn();
+            this.showShotCallout('NICE ON!', 'GOLD', 1.8);
+          }
         }
       }
     }
@@ -664,9 +797,11 @@ export class GolfEngine {
 
   private resetReadyForNextShot(): void {
     this.meterPhase = 'idle';
-    this.meterPos = METER_SWEET_LEFT;
+    this.meterPos = METER_PERFECT_TICK;
     this.lockedPowerTick = null;
     this.lockedAccTick = null;
+    this.overSwung = false;
+    this.lastStrikeGrade = null;
     this.golferFrame = 0;
     this.postImpactTimer = 0;
     this.skyBallProgress = 0;
@@ -692,6 +827,11 @@ export class GolfEngine {
       meterTick: Math.max(0, Math.min(METER_TICKS - 1, Math.round(this.meterPos))),
       lockedPowerTick: this.lockedPowerTick,
       lockedAccTick: this.lockedAccTick,
+      safeHalfWidth: this.getSafeImpactHalfWidth(),
+      overSwung: this.overSwung,
+      lastStrikeGrade: this.lastStrikeGrade,
+      shotCalloutText: this.shotCalloutText,
+      shotCalloutColor: this.shotCalloutColor,
       golferFrame: this.golferFrame,
       skyBallProgress: this.skyBallProgress,
       isPuttingView: this.isPuttingView,
@@ -720,6 +860,9 @@ export class GolfEngine {
       inFlight: this.ball.inFlight,
       meterPhase: this.meterPhase,
       meterTick: Math.round(this.meterPos),
+      overSwung: this.overSwung,
+      safeHalfWidth: this.getSafeImpactHalfWidth(),
+      lastStrikeGrade: this.lastStrikeGrade,
       golferFrame: this.golferFrame,
       ballX: Number(this.ball.x.toFixed(2)),
       ballY: Number(this.ball.y.toFixed(2)),

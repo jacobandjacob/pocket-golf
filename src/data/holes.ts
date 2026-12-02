@@ -139,8 +139,8 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     tee: { x: 96, y: 158 },
     cup: { x: 96, y: 24 },
     defaultTeeAimDeg: 0,
-    wind: { x: 1.2, y: 0.3 },
-    greenSlope: { x: 0.14, y: 0.06 },
+    wind: { x: 2.8, y: 0.6 },
+    greenSlope: { x: 0.34, y: 0.16 },
     landPolygons: [
       [
         { x: 52, y: 14 },
@@ -193,8 +193,8 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     tee: { x: 78, y: 158 },
     cup: { x: 74, y: 26 },
     defaultTeeAimDeg: 22,
-    wind: { x: 2.0, y: -1.0 },
-    greenSlope: { x: -0.18, y: 0.1 },
+    wind: { x: 3.6, y: -1.8 },
+    greenSlope: { x: -0.44, y: 0.24 },
     landPolygons: [
       [
         { x: 54, y: 12 },
@@ -302,8 +302,8 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     tee: { x: 96, y: 154 },
     cup: { x: 96, y: 36 },
     defaultTeeAimDeg: 0,
-    wind: { x: -2.4, y: 0.8 },
-    greenSlope: { x: 0.14, y: 0.18 },
+    wind: { x: -4.8, y: 1.4 },
+    greenSlope: { x: 0.32, y: 0.42 },
     landPolygons: [
       [
         { x: 46, y: 16 },

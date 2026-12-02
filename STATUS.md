@@ -3,7 +3,11 @@
 > **Compaction Rule:** Every subagent MUST read this file on startup. The coordinator MUST update this file after every phase and critique round.
 
 ## Current Phase
-- **Active:** v2 Redesign Round 1 — Upgrading from v1 Game-Boy-cabinet layout to Portrait-Native 50/50 Visual-First Mobile Layout (`192×384` logical canvas: Top 46% Hole Map + Bottom 48% Sunny 7-Frame Golfer Scene + 8% sleek bottom club/utility bar) anchored to `refs/art-style-golfers.png` & `refs/swing-sequence-7frame.png`.
+- **Active:** v2.1 — *Hot Shots Golf* Feel & Balance Pass (Over-Swing danger zone, dynamic club/lie 3-tier impact zone with Perfect Impact pink core + Fast/Slow/Shank feedback, Putting Flag Pin + animated flowing slope + lip-outs, meaningful loft-scaled wind + `NICE ON!` juice).
+
+## Future Backlog (Saved Notes)
+- **#5 — Backspin / Topspin Shot Shaping:** Simple mobile-friendly 1-tap spin toggle (`STD` / `BACK` / `TOP`) to stick greens with backspin or run drives out with topspin.
+- **Weird v2 Modifiers (`ShotModifier[]`):** Plug fun/weird physics & hazard modifiers into `src/sim/physics.ts` once core arcade feel is locked.
 
 ## Design Pivot Log (Key Learning)
 - **v1 Result (`af170d0`):** Scored 5/5 against the v1 spec (`256×240` top canvas + bottom button deck), **but** real phone playtesting revealed half the screen was wasted on oversized buttons and the 5-frame golfer art looked weak without a multi-frame sprite sheet reference.

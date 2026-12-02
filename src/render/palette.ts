@@ -16,6 +16,7 @@ export const PALETTE = {
   CLUB_GRAY: '#8D96A0',
   TREE_TRUNK: '#6E3A16',
   GOLD: '#F8C822',
+  PERFECT_PINK: '#FF4FA8',
 } as const;
 
 export type ColorKey = keyof typeof PALETTE;
@@ -49,4 +50,5 @@ export const PALETTE_RGB: Record<ColorKey, RGB> = {
   CLUB_GRAY: parseHex(PALETTE.CLUB_GRAY),
   TREE_TRUNK: parseHex(PALETTE.TREE_TRUNK),
   GOLD: parseHex(PALETTE.GOLD),
+  PERFECT_PINK: parseHex(PALETTE.PERFECT_PINK),
 };

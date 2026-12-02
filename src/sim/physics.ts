@@ -4,6 +4,8 @@ import { RasterizedHole, sampleTerrain, TerrainType, Vec2 } from '../data/holes'
 export const FIXED_DT = 1 / 60;
 const GRAVITY = 19.6; // Snappy arcade NES flight feel (m/s^2)
 
+export type StrikeGrade = 'perfect' | 'nice' | 'fast' | 'slow' | 'shank';
+
 export interface BallState {
   /** Map pixel position */
   x: number;
@@ -20,6 +22,8 @@ export interface BallState {
   bounces: number;
   lie: TerrainType;
   lastSafePos: Vec2;
+  /** Prevents double-triggering lip-out on adjacent frames */
+  lippedOutThisShot: boolean;
   /** Trail points in map pixel coords for subtle arc readability */
   trail: Vec2[];
 }
@@ -29,6 +33,7 @@ export type PhysicsEvent =
   | { type: 'tree_hit' }
   | { type: 'water' }
   | { type: 'ob' }
+  | { type: 'lip_out' }
   | { type: 'holed' }
   | { type: 'stopped'; terrain: TerrainType };
 
@@ -48,6 +53,7 @@ export interface LaunchContext {
 export interface StepContext {
   ball: BallState;
   hole: RasterizedHole;
+  club: ClubSpec;
   dt: number;
   ax: number;
   ay: number;
@@ -69,11 +75,18 @@ export interface ShotModifier {
 export const defaultWindModifier: ShotModifier = {
   id: 'standard-wind',
   onAirStep(ctx) {
-    // Wind pushes ball laterally proportional to altitude/hang time
-    ctx.ax += ctx.hole.def.wind.x * 0.42;
-    ctx.ay += ctx.hole.def.wind.y * 0.42;
+    // Hot Shots style loft-scaled wind bite: high-loft irons/wedges catch ~1.8x more breeze than 1W!
+    const loftScale = 0.55 + (ctx.club.loftDeg / 56) * 0.75;
+    ctx.ax += ctx.hole.def.wind.x * 0.52 * loftScale;
+    ctx.ay += ctx.hole.def.wind.y * 0.52 * loftScale;
   },
 };
+
+/** Exact inverse of putting power curve so the Flag Pin on the putting bar matches flat distance 1:1 */
+export function computeFlatPuttPower(distanceMeters: number, maxPuttMeters = 28): number {
+  const ratio = Math.max(0.02, Math.min(1.0, distanceMeters / maxPuttMeters));
+  return Math.pow(ratio, 1 / 1.35);
+}
 
 export function createInitialBall(hole: RasterizedHole): BallState {
   const { tee } = hole.def;
@@ -89,6 +102,7 @@ export function createInitialBall(hole: RasterizedHole): BallState {
     bounces: 0,
     lie: 'tee',
     lastSafePos: { x: tee.x, y: tee.y },
+    lippedOutThisShot: false,
     trail: [],
   };
 }
@@ -101,13 +115,15 @@ export function launchBall(
   accuracy: number,
   aimDeg: number,
   modifiers: readonly ShotModifier[] = [defaultWindModifier],
+  strikeGrade: StrikeGrade = 'nice',
 ): void {
-  const clampedPower = Math.max(0.1, Math.min(1.0, power));
+  const clampedPower = Math.max(0.08, Math.min(1.06, power));
   const clampedAcc = Math.max(-1.0, Math.min(1.0, accuracy));
 
   ball.lastSafePos = { x: ball.x, y: ball.y };
   ball.trail = [{ x: ball.x, y: ball.y }];
   ball.bounces = 0;
+  ball.lippedOutThisShot = false;
   ball.inFlight = true;
 
   // Lie multiplier
@@ -115,33 +131,52 @@ export function launchBall(
   if (ball.lie === 'rough') lieMult = club.roughPenalty;
   else if (ball.lie === 'bunker') lieMult = club.bunkerPenalty;
 
-  // Slight power penalty if snap accuracy is way off
-  const accPowerPenalty = 1.0 - Math.abs(clampedAcc) * 0.12;
-  const effectivePower = clampedPower * lieMult * accPowerPenalty;
+  // Hot Shots Golf 3-tier Strike Grade modulation!
+  let gradePowerMult = 1.0;
+  let loftAdjustDeg = 0;
+  let extraAngleDeg = 0;
+  if (!club.isPutter) {
+    if (strikeGrade === 'perfect') {
+      gradePowerMult = 1.05; // +5% Perfect Impact bonus carry!
+    } else if (strikeGrade === 'fast') {
+      // Rabbit (too early): sharp pull/hook left + lower hotter flight
+      gradePowerMult = 0.96;
+      loftAdjustDeg = -3;
+      extraAngleDeg = clampedAcc * 11 * club.curveFactor;
+    } else if (strikeGrade === 'slow') {
+      // Turtle (too late): push/slice right + noticeable distance loss
+      gradePowerMult = 0.86;
+      loftAdjustDeg = 2;
+      extraAngleDeg = clampedAcc * 12 * club.curveFactor;
+    } else if (strikeGrade === 'shank') {
+      // Skull (way off / missed impact): brutal duff!
+      gradePowerMult = 0.58;
+      loftAdjustDeg = -5;
+      extraAngleDeg = (clampedAcc === 0 ? 1 : Math.sign(clampedAcc)) * 18 * club.curveFactor;
+    }
+  }
+
+  const effectivePower = clampedPower * lieMult * gradePowerMult;
 
   // Aim direction in map coords: 0 deg = up (0, -1), +90 deg = right (+1, 0)
-  // Slight initial push/pull angle from accuracy
-  const initialAngleRad = ((aimDeg + clampedAcc * 6 * club.curveFactor) * Math.PI) / 180;
+  const initialAngleRad = ((aimDeg + extraAngleDeg) * Math.PI) / 180;
   const dirX = Math.sin(initialAngleRad);
   const dirY = -Math.cos(initialAngleRad);
 
   let vx = 0;
   let vy = 0;
   let vz = 0;
-  let spin = clampedAcc * club.curveFactor;
+  let spin = strikeGrade === 'perfect' || strikeGrade === 'nice' ? 0 : clampedAcc * club.curveFactor * 1.45;
 
   if (club.isPutter) {
-    // Ground-only putt calibrated intuitively: power^1.35 * maxTotalMeters on flat green (friction = 0.95)
-    // v^2 / (2 * friction) = dist => v = sqrt(2 * 0.95 * dist)
     const targetDist = club.maxTotalMeters * Math.pow(effectivePower, 1.35);
-    const speed = Math.sqrt(2 * 0.95 * Math.max(0.4, targetDist));
+    const speed = Math.sqrt(2 * 0.95 * Math.max(0.35, targetDist));
     vx = dirX * speed;
     vy = dirY * speed;
     vz = 0;
     spin = 0;
   } else {
-    // Ballistic carry: R = (v^2 * sin(2*theta)) / g => v = sqrt(R * g / sin(2*theta))
-    const loftRad = (club.loftDeg * Math.PI) / 180;
+    const loftRad = (Math.max(8, club.loftDeg + loftAdjustDeg) * Math.PI) / 180;
     const targetCarry = club.carryMeters * effectivePower;
     const sin2 = Math.max(0.22, Math.sin(2 * loftRad));
     const speed = Math.sqrt((targetCarry * GRAVITY) / sin2);
@@ -191,6 +226,7 @@ export function stepBallPhysics(
     const ctx: StepContext = {
       ball,
       hole,
+      club,
       dt,
       ax: 0,
       ay: 0,
@@ -315,6 +351,7 @@ export function stepBallPhysics(
     const ctx: StepContext = {
       ball,
       hole,
+      club,
       dt,
       ax: 0,
       ay: 0,
@@ -346,35 +383,55 @@ export function stepBallPhysics(
 
     const speed = Math.hypot(ball.vx, ball.vy);
     const decel = friction * dt;
-    if (speed <= decel && (terrain !== 'green' || Math.hypot(ctx.ax, ctx.ay) < friction)) {
-      ball.vx = 0;
-      ball.vy = 0;
-      ball.inFlight = false;
-      events.push({ type: 'stopped', terrain });
-      return events;
-    } else if (speed > 0.001) {
+    const isStopping =
+      speed <= decel && (terrain !== 'green' || Math.hypot(ctx.ax, ctx.ay) < friction);
+
+    if (!isStopping && speed > 0.001) {
       const nextSpeed = Math.max(0, speed - decel);
       const ratio = nextSpeed / speed;
       ball.vx *= ratio;
       ball.vy *= ratio;
+      ball.x += (ball.vx * dt) / mpp;
+      ball.y += (ball.vy * dt) / mpp;
     }
 
-    ball.x += (ball.vx * dt) / mpp;
-    ball.y += (ball.vy * dt) / mpp;
+    // Pixel-truth cup capture & Hot Shots LIP-OUT check! Runs BEFORE stopping check so a
+    // stopped ball inside the visible cup rim ALWAYS drops cleanly, while a screaming putt lips out!
+    const distToCupPx = Math.hypot(ball.x - hole.def.cup.x, ball.y - hole.def.cup.y);
+    const currentSpeed = isStopping ? 0 : Math.hypot(ball.vx, ball.vy);
+    const capturePx = terrain === 'green' ? 1.05 : 0.85;
+    if (distToCupPx <= capturePx) {
+      const deadCenter = distToCupPx <= 0.55;
+      const maxDropSpeed = deadCenter ? 4.6 : 3.5;
+      if (currentSpeed <= maxDropSpeed) {
+        ball.x = hole.def.cup.x;
+        ball.y = hole.def.cup.y;
+        ball.z = 0;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.inFlight = false;
+        ball.lie = 'green';
+        events.push({ type: 'holed' });
+        return events;
+      } else if (!ball.lippedOutThisShot && currentSpeed <= 7.8) {
+        // Dramatic Hot Shots LIP-OUT! Ball catches the rim too hot, kicks sideways, and rolls past!
+        ball.lippedOutThisShot = true;
+        const kickAngle = (ball.x >= hole.def.cup.x ? 0.48 : -0.48);
+        const cos = Math.cos(kickAngle);
+        const sin = Math.sin(kickAngle);
+        const nvx = (ball.vx * cos - ball.vy * sin) * 0.54;
+        const nvy = (ball.vx * sin + ball.vy * cos) * 0.54;
+        ball.vx = nvx;
+        ball.vy = nvy;
+        events.push({ type: 'lip_out' });
+      }
+    }
 
-    // Cup capture check!
-    const distToCupMeters = Math.hypot(ball.x - hole.def.cup.x, ball.y - hole.def.cup.y) * mpp;
-    const currentSpeed = Math.hypot(ball.vx, ball.vy);
-    const captureRadius = terrain === 'green' ? 0.85 : 0.55;
-    if (distToCupMeters <= captureRadius && currentSpeed <= 4.4) {
-      ball.x = hole.def.cup.x;
-      ball.y = hole.def.cup.y;
-      ball.z = 0;
+    if (isStopping) {
       ball.vx = 0;
       ball.vy = 0;
       ball.inFlight = false;
-      ball.lie = 'green';
-      events.push({ type: 'holed' });
+      events.push({ type: 'stopped', terrain });
       return events;
     }
   }

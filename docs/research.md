@@ -75,3 +75,38 @@ Simulating in real-world meters `(x, y, z)` where `z >= 0` is altitude and `dt =
 - **Web Audio 2A03 Synth:**
   - Lazy-create `AudioContext` and call `ctx.resume()` synchronously inside the very first `pointerdown` / `keydown` handler (mandatory on iOS Safari).
   - Use `square` oscillators (25%/50% pulse feel) for menu blips, tick pips, and birdie/par/bogey fanfares; `triangle` wave for low thump/club impact; filtered white-noise buffer for sand thud and water splash.
+
+
+---
+
+## 4. *Hot Shots Golf* (*Everybody's Golf*) Design Study — "Easy to Play, Hard to Master"
+
+Distilled from research into Clap Hanz's classic 3-click arcade golf balance:
+
+### 4.1 Why Auto-Locking at 100% Breaks Difficulty
+- Never hand the player a free perfect 100% shot if they fail to tap Tap 2.
+- Put the **100% Power Peak** slightly *before* the wall, followed by a red **OVER-SWING** zone.
+- Stopping manually near 100% rewards skill; letting the bar slam the wall triggers **OVER-SWING**: faster return sweep (`+35%`) + halved impact zone (making Tap 3 tense and risky).
+
+### 4.2 Dynamic 3-Tier Impact Zone & Instant Miss Readability
+- **Perfect Impact (1-tick core, bright gold/pink):** Crisp chime + flash + `+4%` distance + dead-straight laser flight.
+- **Safe Zone (flanking white ticks):** Solid clean shot. Width **dynamically shrinks** with club & lie:
+  - Wedge on fairway = wide/forgiving (`5 ticks`)
+  - Driver (`1W`) = tighter (`3 ticks`)
+  - Rough = shrinks safe zone + slight meter tension + power cut
+  - Bunker = tight (`2 ticks`, wider with `SW`)
+  - Over-swing = halved safe zone + faster return
+- **Miss Feedback (Turtle / Rabbit / Skull spirit):**
+  - **Early Tap 3 (`FAST!`):** Pull/hook left + low hot flight.
+  - **Late Tap 3 (`SLOW!`):** Weak push/slice right + `-15%` distance.
+  - **Way Off / Missed (`DUFF!` / `SHANK!`):** Heavy `-40%` distance loss + wild spray.
+
+### 4.3 Putting as a Readable 3-Second Puzzle
+- Place a **red Flag Pin (`🚩`) directly on the putting power bar** marking exact flat-green distance to the cup.
+- Show **animated flowing slope indicators** (speed = steepness) + simple `UP` / `DN` slope cue.
+- Player reads: *"Flag is at tick 11, uphill + breaking left → aim right and hit 1–2 ticks past the flag."*
+- Firm dead-center putts drop; overly fast putts **lip out** and roll past.
+
+### 4.4 Meaningful Wind & Risk-Reward Club Choice
+- Wind (`2–7 m/s`) meaningfully drifts high-loft shots (`5I`–`SW`), turning Hole 3's water-guarded Par 3 into a genuine club + aim read.
+- Fairways reward control; rough/bunkers shrink the impact zone so laying up with a `3W`/`5I` is sometimes smarter than smashing `1W`.
