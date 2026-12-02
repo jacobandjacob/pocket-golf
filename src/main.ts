@@ -23,7 +23,7 @@ const lblClubUp = document.getElementById('lbl-club-up') as HTMLCanvasElement;
 const lblMute = document.getElementById('lbl-mute') as HTMLCanvasElement;
 const lblReset = document.getElementById('lbl-reset') as HTMLCanvasElement;
 
-renderPixelTextToCanvas(lblReset, '↺', PALETTE.WHITE, 2, false);
+renderPixelTextToCanvas(lblReset, 'RST', PALETTE.WHITE, 2, true);
 
 let lastClubKey = '';
 let lastMuteKey = '';
@@ -129,6 +129,7 @@ function getCanvasCoords(e: PointerEvent): { x: number; y: number } {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary) return; // Ignore stray second-finger / palm touches!
   e.preventDefault();
   const { x, y } = getCanvasCoords(e);
   const res = engine.handleCanvasPointerDown(x, y);
@@ -240,7 +241,7 @@ window.__golf = {
     return engine.getPublicState();
   },
   pressAction() {
-    engine.pressAction();
+    engine.pressAction(true);
     engine.renderTo(ctx);
     return engine.getPublicState();
   },

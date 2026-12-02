@@ -456,7 +456,7 @@ function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
 }
 
 function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
-  let text = state.isPuttingView ? 'TAP SCENE TO PUTT' : 'TAP SCENE TO SWING';
+  let text = state.isPuttingView ? '2-TAP PUTT: TAP SCENE' : 'TAP 1: START BACKSWING';
   let col: ColorKey = 'WHITE';
 
   if (state.bannerText && !state.ball.inFlight && state.meterPhase === 'idle') {
@@ -467,14 +467,14 @@ function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
     text = `IN FLIGHT · ${rem}m`;
     col = 'GOLD';
   } else if (state.meterPhase === 'power') {
-    text = state.isPuttingView ? 'TAP: LOCK PUTT!' : 'TAP: LOCK POWER!';
+    text = state.isPuttingView ? 'TAP 2: HIT PUTT!' : 'TAP 2: STOP BACKSWING';
     col = 'GOLD';
   } else if (state.meterPhase === 'accuracy') {
-    text = 'TAP: SNAP ON WHITE!';
+    text = 'TAP 3: HIT ON WHITE!';
     col = 'GOLD';
   }
 
-  const w = Math.min(180, text.length * 6 + 12);
+  const w = Math.min(184, text.length * 6 + 10);
   const x = Math.floor((NES_WIDTH - w) / 2);
   const y = SCENE_Y + 4;
   fb.fillRect(x, y, w, 11, 'NAVY');
@@ -483,7 +483,7 @@ function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
 }
 
 function renderWideMeterBar(fb: PixelBuffer, state: RenderState): void {
-  // Wide crisp 28-tick bar across bottom of golfer scene: x=12..180 (w=168), y=362..374 (h=12)
+  // Wide crisp 28-tick bar across bottom of golfer scene: x=12..180 (w=168), y=363..374 (h=11)
   const startX = 12;
   const barY = 363;
   const barH = 11;
@@ -509,22 +509,32 @@ function renderWideMeterBar(fb: PixelBuffer, state: RenderState): void {
           }
         } else if (state.meterPhase === 'accuracy' || state.meterPhase === 'locked') {
           if (state.lockedPowerTick !== null && i <= METER_SWEET_LEFT && i >= state.lockedPowerTick) {
-            col = 'SKY_BLUE';
+            col = i === state.lockedPowerTick ? 'WHITE' : 'SKY_BLUE';
           }
           if (i === state.meterTick) {
             col = i > METER_SWEET_RIGHT + 1 ? 'CAP_RED' : 'GOLD';
           }
           if (state.lockedAccTick !== null && i === state.lockedAccTick) {
-            col = Math.abs(i - METER_SWEET_LEFT) <= 1 ? 'WHITE' : 'CAP_RED';
+            col = Math.abs(i - METER_SWEET_LEFT) <= 1 ? 'GOLD' : 'CAP_RED';
           }
         }
       }
       if (i === state.meterTick && state.meterPhase !== 'locked') {
-        col = 'GOLD';
+        col = state.meterPhase === 'accuracy' && i > METER_SWEET_RIGHT + 1 ? 'CAP_RED' : 'GOLD';
       }
     }
 
     fb.fillRect(tx, barY, 5, barH, col);
+  }
+
+  // Crisp sliding GOLD caret directly above the active tick during backswing & downswing!
+  if (state.meterPhase === 'power' || state.meterPhase === 'accuracy') {
+    const cx = startX + state.meterTick * 6 + 2;
+    const caretCol: ColorKey =
+      state.meterPhase === 'accuracy' && state.meterTick > METER_SWEET_RIGHT + 1 ? 'CAP_RED' : 'GOLD';
+    fb.fillRect(cx - 2, barY - 6, 5, 1, caretCol);
+    fb.fillRect(cx - 1, barY - 5, 3, 1, caretCol);
+    fb.setPixel(cx, barY - 4, caretCol);
   }
 }
 

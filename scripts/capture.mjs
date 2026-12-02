@@ -210,6 +210,37 @@ async function run() {
       meterStartedOnSceneTap: afterTouch.meterPhase === 'power',
     };
 
+    // Explicit 3-tap swing consistency test (Tap 1 -> power, Tap 2 -> accuracy, Tap 3 -> launch,
+    // PLUS verify apex grace absorbs a slightly-late Tap 2 at 100% without premature Tap 3!)
+    const threeTapConsistency = await page.evaluate(() => {
+      window.__golf.loadHole(1);
+      const s0 = window.__golf.getState();
+      const s1 = window.__golf.pressAction(); // Tap 1: start backswing
+      window.__golf.step(30); // ~0.5s backswing
+      const s2 = window.__golf.pressAction(); // Tap 2: stop backswing
+      window.__golf.step(20); // ~0.33s downswing
+      const s3 = window.__golf.pressAction(); // Tap 3: hit!
+
+      // Apex grace check: let backswing hit 100% apex, then tap 6 frames (~100ms) later
+      window.__golf.loadHole(1);
+      window.__golf.pressAction(); // Tap 1
+      let sa = window.__golf.getState();
+      for (let i = 0; i < 120 && sa.meterPhase === 'power'; i++) {
+        sa = window.__golf.step(1);
+      }
+      window.__golf.step(6); // 100ms after auto-apex
+      const afterLateTap2 = window.__golf.pressAction(); // Should absorb as confirming 100%, NOT launch!
+
+      return {
+        startedIdle: s0.meterPhase === 'idle',
+        tap1StartsBackswing: s1.meterPhase === 'power',
+        tap2StopsBackswing: s2.meterPhase === 'accuracy',
+        tap3HitsBall: s3.inFlight === true && s3.stroke === 1,
+        apexGracePreventsPrematureHit:
+          afterLateTap2.meterPhase === 'accuracy' && afterLateTap2.inFlight === false,
+      };
+    });
+
     // Deterministic physics test 1: Straight drive on Hole 1 lands cleanly on fairway
     const hole1Drive = await page.evaluate(() => {
       window.__golf.loadHole(1);
@@ -292,6 +323,7 @@ async function run() {
       mobile390Audit,
       mobile360Audit,
       touchAssertions,
+      threeTapConsistency,
       gameplayAssertions: {
         hole1Drive,
         hole2Water,
@@ -332,6 +364,7 @@ async function run() {
             deckHeightSharePct: mobile360Audit.deckHeightSharePct,
           },
           touchAssertions,
+          threeTapConsistency,
           hole1Drive,
           hole2Water,
           puttDrop,

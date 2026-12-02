@@ -79,6 +79,10 @@ export class GolfEngine {
   meterVel = 0;
   lockedPowerTick: number | null = null;
   lockedAccTick: number | null = null;
+  /** Grace window (sec) after hitting 100% apex so a slightly-late Tap 2 never misfires as Tap 3 */
+  apexGraceTimer = 0;
+  /** Last real-time pointer/key tap timestamp (ms) to prevent accidental multi-fire bounce */
+  private lastTapMs = 0;
 
   // 7-frame swing animation state (0:Addr, 1:Take, 2:Back, 3:Coil, 4:Impact, 5:Follow, 6:Admire!)
   golferFrame: SwingFrame = 0;
@@ -262,6 +266,18 @@ export class GolfEngine {
     }
     if (this.mode !== 'play') return 'none';
 
+    // CRITICAL MOBILE UX FIX: Once a swing or banner is active, tapping ANYWHERE on the canvas
+    // (top OR bottom half!) drives Tap 2 / Tap 3 / Continue so a slightly high thumb never drops a tap!
+    if (
+      this.meterPhase === 'power' ||
+      this.meterPhase === 'accuracy' ||
+      this.pendingNextHole ||
+      (this.bannerTimer > 0 && !this.ball.inFlight)
+    ) {
+      this.pressAction();
+      return 'swing';
+    }
+
     if (canvasY >= DIVIDER_Y) {
       this.pressAction();
       return 'swing';
@@ -340,8 +356,15 @@ export class GolfEngine {
     this.emitUi();
   }
 
-  pressAction(): void {
+  pressAction(bypassDebounce = false): void {
     this.audio.unlock();
+
+    // Prevent accidental palm / double-tap hardware bounce (< 85ms between real taps)
+    if (!bypassDebounce && typeof performance !== 'undefined') {
+      const now = performance.now();
+      if (now - this.lastTapMs < 85) return;
+      this.lastTapMs = now;
+    }
 
     if (this.mode === 'scorecard') {
       this.audio.playBlip();
@@ -355,20 +378,26 @@ export class GolfEngine {
       return;
     }
 
+    // Dismissing an informational banner should NOT accidentally start a swing on the same tap!
     if (this.bannerTimer > 0 && !this.ball.inFlight && this.meterPhase === 'idle') {
       this.bannerText = null;
       this.bannerSubtext = null;
       this.bannerTimer = 0;
+      this.audio.playBlip();
+      this.emitUi();
+      return;
     }
 
     if (this.ball.inFlight) return;
 
     if (this.meterPhase === 'idle') {
+      // TAP 1: Start smooth, readable backswing (~1.1s for full power)
       this.meterPhase = 'power';
       this.meterPos = METER_SWEET_LEFT;
-      this.meterVel = this.isPuttingView ? -23 : -30;
+      this.meterVel = this.isPuttingView ? -15 : -17;
       this.lockedPowerTick = null;
       this.lockedAccTick = null;
+      this.apexGraceTimer = 0;
       this.golferFrame = 1; // Takeaway!
       this.audio.playMeterStart();
       this.emitUi();
@@ -376,6 +405,7 @@ export class GolfEngine {
     }
 
     if (this.meterPhase === 'power') {
+      // TAP 2: Stop backswing & lock power!
       const pTick = Math.max(0, Math.min(METER_SWEET_LEFT - 1, Math.round(this.meterPos)));
       this.lockedPowerTick = pTick;
       const power = Math.max(0.12, (METER_SWEET_LEFT - pTick) / METER_SWEET_LEFT);
@@ -384,7 +414,8 @@ export class GolfEngine {
         this.executeShot(power, 0);
       } else {
         this.meterPhase = 'accuracy';
-        this.meterVel = 34;
+        this.meterVel = 20; // Crisp, trackable ~1.0s return sweep to white sweet spot
+        this.apexGraceTimer = 0;
         this.golferFrame = 3; // Top Coil!
         this.audio.playMeterLock();
         this.emitUi();
@@ -393,6 +424,15 @@ export class GolfEngine {
     }
 
     if (this.meterPhase === 'accuracy') {
+      // If we just auto-reversed at 100% apex within the grace window, treat this slightly-late Tap 2
+      // as confirming 100% power rather than firing a premature hook!
+      if (this.apexGraceTimer > 0) {
+        this.apexGraceTimer = 0;
+        this.audio.playMeterLock();
+        return;
+      }
+
+      // TAP 3: Hit the ball!
       const accTick = Math.max(0, Math.min(METER_TICKS - 1, Math.round(this.meterPos)));
       this.lockedAccTick = accTick;
       const pTick = this.lockedPowerTick ?? 4;
@@ -503,9 +543,12 @@ export class GolfEngine {
         if (this.isPuttingView) {
           this.meterVel = Math.abs(this.meterVel);
         } else {
+          // Reached 100% power apex: lock 100% and give a 220ms grace window so a slightly-late
+          // Tap 2 confirms power instead of misfiring as an early Tap 3 hook!
           this.lockedPowerTick = 0;
           this.meterPhase = 'accuracy';
-          this.meterVel = 34;
+          this.meterVel = 20;
+          this.apexGraceTimer = 0.22;
           this.golferFrame = 3;
           this.audio.playMeterLock();
           this.emitUi();
@@ -515,9 +558,12 @@ export class GolfEngine {
         this.meterVel = -Math.abs(this.meterVel);
       }
     } else if (this.meterPhase === 'accuracy') {
+      if (this.apexGraceTimer > 0) {
+        this.apexGraceTimer = Math.max(0, this.apexGraceTimer - FIXED_DT);
+      }
       this.meterPos += this.meterVel * FIXED_DT;
-      // Transition from Top Coil (3) into late coil as meter approaches impact
-      this.golferFrame = this.meterPos > METER_SWEET_LEFT - 4 ? 3 : 2;
+      // Stay cleanly coiled at Top Coil (Frame 3) throughout return sweep until Tap 3 triggers Frame 4 Impact!
+      this.golferFrame = 3;
       if (this.meterPos >= METER_TICKS - 1) {
         this.meterPos = METER_TICKS - 1;
         this.lockedAccTick = METER_TICKS - 1;
