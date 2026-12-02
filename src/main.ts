@@ -53,6 +53,7 @@ let lastTelemetryKey = '';
 let lastHintKey = '';
 let lastSwingKey = '';
 let lastMuteKey = '';
+let lastBtnStateKey = '';
 
 function syncDeckUi(state: PublicGolfState): void {
   const muteText = state.muted ? 'SND OFF' : 'SND ON';
@@ -61,8 +62,24 @@ function syncDeckUi(state: PublicGolfState): void {
     renderPixelTextToCanvas(lblMute, muteText, state.muted ? PALETTE.FLAG_RED : PALETTE.WHITE, 1);
   }
 
-  btnClubUp.disabled = state.isPuttingView || state.mode !== 'play';
-  btnClubDown.disabled = state.isPuttingView || state.mode !== 'play';
+  const canAim = state.mode === 'play' && !state.inFlight && state.meterPhase === 'idle';
+  const canClub = canAim && !state.isPuttingView;
+  const btnStateKey = `${canAim}|${canClub}`;
+  if (btnStateKey !== lastBtnStateKey) {
+    lastBtnStateKey = btnStateKey;
+    btnAimLeft.disabled = !canAim;
+    btnAimRight.disabled = !canAim;
+    btnClubUp.disabled = !canClub;
+    btnClubDown.disabled = !canClub;
+
+    // Render directional arrows strictly using locked palette tokens (no CSS opacity blending!)
+    const aimCol = canAim ? PALETTE.SKY_BLUE : PALETTE.DARK_BLUE;
+    const clubCol = canClub ? PALETTE.SKY_BLUE : PALETTE.DARK_BLUE;
+    renderPixelTextToCanvas(lblAimLeft, '◀', aimCol, 3);
+    renderPixelTextToCanvas(lblAimRight, '▶', aimCol, 3);
+    renderPixelTextToCanvas(lblClubUp, '▲', clubCol, 3);
+    renderPixelTextToCanvas(lblClubDown, '▼', clubCol, 3);
+  }
 
   // Live crisp 8-bit telemetry bar (club yardage + aim + lie)
   const club = getClubById(state.clubId);
@@ -98,7 +115,7 @@ function syncDeckUi(state: PublicGolfState): void {
   } else if (state.inFlight) {
     swingText = 'IN FLIGHT';
     swingColor = PALETTE.SKY_BLUE;
-    hintText = `${Math.round(state.distanceToCupMeters)}m TO PIN`;
+    hintText = `${Math.max(1, Math.round(state.distanceToCupMeters))}m TO PIN`;
   } else if (state.meterPhase === 'idle') {
     swingText = state.isPuttingView ? 'PUTT' : 'SWING';
     hintText = state.isPuttingView ? '1 START · 2 LOCK PUTT' : '1 START · 2 PWR · 3 SNAP';

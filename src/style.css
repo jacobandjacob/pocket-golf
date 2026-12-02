@@ -210,7 +210,6 @@ body {
 .nes-btn:disabled {
   border-color: var(--dark-blue);
   box-shadow: none;
-  opacity: 0.45;
 }
 
 /* Primary SWING/PUTT button: crisp pure VOID resting fill with double NES SKY_BLUE/HUD_BLUE bezel */

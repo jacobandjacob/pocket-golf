@@ -85,6 +85,7 @@ export class GolfEngine {
 
   debugRegions = false;
   frameCount = 0;
+  private lastEmittedFlightMeters = -1;
   private onUiUpdate?: (state: PublicGolfState) => void;
 
   constructor(onUiUpdate?: (state: PublicGolfState) => void) {
@@ -460,6 +461,7 @@ export class GolfEngine {
           this.meterVel = 31;
           this.golferFrame = 2;
           this.audio.playMeterLock();
+          this.emitUi();
         }
       } else if (this.isPuttingView && this.meterPos >= METER_SWEET_LEFT) {
         this.meterPos = METER_SWEET_LEFT;
@@ -481,6 +483,15 @@ export class GolfEngine {
     if (this.ball.inFlight) {
       const club = getClubById(this.clubId);
       const events = stepBallPhysics(this.ball, this.hole, club, this.modifiers, FIXED_DT);
+
+      const liveMeters = Math.max(
+        1,
+        Math.round(distanceMeters(this.hole, this.ball, this.hole.def.cup)),
+      );
+      if (this.ball.inFlight && liveMeters !== this.lastEmittedFlightMeters) {
+        this.lastEmittedFlightMeters = liveMeters;
+        this.emitUi();
+      }
 
       for (const ev of events) {
         if (ev.type === 'bounce') {

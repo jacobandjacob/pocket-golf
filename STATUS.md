@@ -3,7 +3,7 @@
 > **Compaction Rule:** Every subagent MUST read this file on startup. The coordinator MUST update this file after every phase and critique round.
 
 ## Current Phase
-- **Active:** Stage B Round 1 (Fixing remaining Mobile Deck P1 chasm + full 3-hole physics/putting calibration & gameplay audit)
+- **Active:** Stage B Round 2 (Fixing final P1 UI state-sync bug in `GolfEngine.stepOneFrame()` from Critic Round B1)
 
 ## Locked Decisions
 - **Visual Anchor:** `refs/nes-golf-anchor.png` (1984 NES *Golf*, Hole 2 Tee composition)
@@ -36,11 +36,10 @@
 | :--- | :---: | :---: | :---: | :---: | :---: | :-: | :-: | :-: | :--- |
 | **Stage A — R1** | 3 / 5 | 3 / 5 | 2 / 5 | 3 / 5 | *(Stage B)* | 1 | 5 | 5 | **ITERATE** |
 | **Stage A — R2** | 5 / 5 | 5 / 5 | 4 / 5 | 3 / 5 | *(Stage B)* | 0 | 1 | 4 | **ITERATE → Stage B** |
+| **Stage B — R1** | 5 / 5 | 5 / 5 | 5 / 5 | 5 / 5 | 4 / 5 | 0 | 1 | 3 | **ITERATE** |
 
 ## Open P0 / P1 Issues
-- **Stage A P1 #1 (carry into Stage B R1):** ~188px (`390×844`) / ~99px (`360×640`) dead black chasm between top cue strip and thumb buttons.
-- **Stage B Physics #1:** Post-bounce horizontal speed damping too high (`0.77` → 960m roll causing Hole 1 drive OB); calibrate realistic 20–30m driver roll + bunker plug.
-- **Stage B Physics #2:** Calibrate putting gauge curve & green slope so measured putts drop cleanly into cup.
+- **Stage B P1 #1:** Mobile deck desyncs from `GolfEngine.stepOneFrame()` during ball flight (HUD shows `243m`, deck shows `288m TO PIN`) and on 100% power auto-lock (`meterPos <= 0` → `accuracy` never emits `this.emitUi()`).
 
 ## Tabu Log (Tried → Caused → Reverted)
 - *(Empty — record every reverted experiment here so fresh subagents never repeat dead ends.)*
