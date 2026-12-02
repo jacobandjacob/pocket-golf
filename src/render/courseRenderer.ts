@@ -578,8 +578,12 @@ function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
     text = 'TAP TO CONTINUE';
     col = 'GOLD';
   } else if (state.ball.inFlight) {
+    const hitY = Math.max(
+      0,
+      metersToYards(distanceMeters(state.hole, state.ball.lastSafePos, state.ball)),
+    );
     const remY = Math.max(1, metersToYards(distanceMeters(state.hole, state.ball, state.hole.def.cup)));
-    text = `IN FLIGHT · ${remY}y`;
+    text = `${hitY}y HIT · ${remY}y LEFT`;
     col = 'GOLD';
   } else if (state.meterPhase === 'power') {
     text = state.isPuttingView ? 'TAP 2: HIT PUTT!' : 'TAP 2: STOP BEFORE RED!';

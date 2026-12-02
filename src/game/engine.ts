@@ -747,10 +747,20 @@ export class GolfEngine {
           this.emitUi();
         } else if (ev.type === 'stopped') {
           const landedOnGreenFromOff = ev.terrain === 'green' && this.shotStartLie !== 'green';
+          const hitYards = Math.max(
+            1,
+            metersToYards(distanceMeters(this.hole, this.ball.lastSafePos, this.ball)),
+          );
+          const leftYards = Math.max(
+            1,
+            metersToYards(distanceMeters(this.hole, this.ball, this.hole.def.cup)),
+          );
           this.resetReadyForNextShot();
           if (landedOnGreenFromOff) {
             this.audio.playNiceOn();
-            this.showShotCallout('NICE ON!', 'GOLD', 1.8);
+            this.showShotCallout(`NICE ON! ${hitYards}y · ${leftYards}y LEFT`, 'GOLD', 2.8);
+          } else {
+            this.showShotCallout(`${hitYards}y HIT · ${leftYards}y LEFT`, 'WHITE', 2.8);
           }
         }
       }
