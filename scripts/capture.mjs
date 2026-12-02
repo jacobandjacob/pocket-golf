@@ -158,10 +158,14 @@ async function run() {
     await page.waitForTimeout(80);
     await page.locator('#game-canvas').screenshot({ path: path.join(OUT_DIR, 'contact-sheet.png') });
 
-    // All 3 holes + Flight (Frame 6 Admire Shot + sky ball!), Bunker, Putting Green, Scorecard
+    // Variety of 9-hole course + Flight, Bunker, Putting Green, Holed, Scorecard
     const states = [
       ['?hole=1&state=tee', 'mobile-hole1.png'],
-      ['?hole=3&state=tee', 'mobile-hole3.png'],
+      ['?hole=4&state=tee', 'mobile-hole4-par5.png'],
+      ['?hole=5&state=tee', 'mobile-hole5-dogleg.png'],
+      ['?hole=6&state=tee', 'mobile-hole6-island.png'],
+      ['?hole=7&state=tee', 'mobile-hole7-fork.png'],
+      ['?hole=9&state=tee', 'mobile-hole9-cape.png'],
       ['?hole=2&state=flight', 'mobile-flight.png'],
       ['?hole=2&state=bunker', 'mobile-bunker.png'],
       ['?hole=2&state=green', 'mobile-green.png'],
@@ -250,6 +254,53 @@ async function run() {
       };
     });
 
+    // Ball Striker Spin Physics & Random Wind Assertions
+    const spinAndWindAssertions = await page.evaluate(() => {
+      // Backspin vs Topspin total distance on Hole 1
+      window.__golf.loadHole(1, true);
+      window.__golf.setClub('5I');
+      window.__golf.setAim(0);
+      window.__golf.swing(0.9, 0, 'perfect', 'back');
+      let sb = window.__golf.getState();
+      for (let i = 0; i < 420 && sb.inFlight; i++) sb = window.__golf.step(1);
+
+      window.__golf.loadHole(1, true);
+      window.__golf.setClub('5I');
+      window.__golf.setAim(0);
+      window.__golf.swing(0.9, 0, 'perfect', 'top');
+      let st = window.__golf.getState();
+      for (let i = 0; i < 420 && st.inFlight; i++) st = window.__golf.step(1);
+
+      // Draw vs Fade lateral X landing position
+      window.__golf.loadHole(1, true);
+      window.__golf.setClub('3W');
+      window.__golf.setAim(0);
+      window.__golf.swing(0.85, 0, 'nice', 'draw');
+      let sd = window.__golf.getState();
+      for (let i = 0; i < 420 && sd.inFlight; i++) sd = window.__golf.step(1);
+
+      window.__golf.loadHole(1, true);
+      window.__golf.setClub('3W');
+      window.__golf.setAim(0);
+      window.__golf.swing(0.85, 0, 'nice', 'fade');
+      let sf = window.__golf.getState();
+      for (let i = 0; i < 420 && sf.inFlight; i++) sf = window.__golf.step(1);
+
+      // Random wind changes between non-deterministic loads
+      const w1 = window.__golf.loadHole(2, false).wind;
+      const w2 = window.__golf.loadHole(2, false).wind;
+
+      return {
+        backspinRemaining: sb.distanceToCupMeters,
+        topspinRemaining: st.distanceToCupMeters,
+        topspinRollsFartherThanBackspin: st.distanceToCupMeters < sb.distanceToCupMeters - 10,
+        drawBallX: sd.ballX,
+        fadeBallX: sf.ballX,
+        drawCurvesLeftOfFade: sd.ballX < sf.ballX - 5,
+        randomWindVaries: w1.x !== w2.x || w1.y !== w2.y,
+      };
+    });
+
     // Deterministic physics test 1: Straight drive on Hole 1 lands cleanly on fairway
     const hole1Drive = await page.evaluate(() => {
       window.__golf.loadHole(1);
@@ -333,6 +384,7 @@ async function run() {
       mobile360Audit,
       touchAssertions,
       threeTapConsistency,
+      spinAndWindAssertions,
       gameplayAssertions: {
         hole1Drive,
         hole2Water,
@@ -374,6 +426,7 @@ async function run() {
           },
           touchAssertions,
           threeTapConsistency,
+          spinAndWindAssertions,
           hole1Drive,
           hole2Water,
           puttDrop,

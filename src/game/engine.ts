@@ -7,9 +7,12 @@ import {
   MAP_OFFSET_Y,
   metersToYards,
   RasterizedHole,
+  rollRandomWind,
   sampleTerrain,
+  Vec2,
 } from '../data/holes';
 import {
+  BALL_STRIKER_BOX,
   DIVIDER_Y,
   METER_MAX_POWER_TICK,
   METER_OVERSWING_MAX_TICK,
@@ -29,6 +32,7 @@ import {
   FIXED_DT,
   launchBall,
   ShotModifier,
+  SpinType,
   stepBallPhysics,
   StrikeGrade,
 } from '../sim/physics';
@@ -36,11 +40,15 @@ import {
 export interface PublicGolfState {
   mode: 'play' | 'contact-sheet' | 'scorecard';
   holeNumber: number;
+  totalHoles: number;
   par: number;
   stroke: number;
   totalScore: number;
+  bestScore: number | null;
   clubId: ClubId;
   aimDeg: number;
+  selectedSpin: SpinType;
+  wind: Vec2;
   lie: string;
   isPuttingView: boolean;
   isHoled: boolean;
@@ -68,13 +76,16 @@ export class GolfEngine {
   mode: 'play' | 'contact-sheet' | 'scorecard' = 'play';
   holeIndex = 0;
   hole: RasterizedHole = getRasterizedHole(1);
+  wind: Vec2 = { ...this.hole.def.wind };
   ball: BallState = createInitialBall(this.hole);
   clubId: ClubId = '1W';
   aimDeg = 0;
+  selectedSpin: SpinType = 'none';
 
   stroke = 0;
   totalScore = 0;
   totalParSoFar = 0;
+  bestScore: number | null = null;
   holeScores: (number | null)[] = HOLE_DEFS.map(() => null);
 
   meterPhase: MeterPhase = 'idle';
@@ -111,8 +122,31 @@ export class GolfEngine {
 
   constructor(onUiUpdate?: (state: PublicGolfState) => void) {
     this.onUiUpdate = onUiUpdate;
-    this.loadHole(1, false);
+    this.bestScore = this.readBestScore();
+    this.loadHole(1, false, false);
     this.applyUrlParams();
+  }
+
+  private readBestScore(): number | null {
+    try {
+      const raw = window.localStorage.getItem('nes_golf_best_9');
+      if (!raw) return null;
+      const n = parseInt(raw, 10);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveBestScore(score: number): void {
+    if (this.bestScore === null || score < this.bestScore) {
+      this.bestScore = score;
+      try {
+        window.localStorage.setItem('nes_golf_best_9', String(score));
+      } catch {
+        // ignore private browsing errors
+      }
+    }
   }
 
   private applyUrlParams(): void {
@@ -130,39 +164,55 @@ export class GolfEngine {
     }
 
     const holeParam = params.get('hole');
+    const stateParam = params.get('state');
+    const deterministicPreset = Boolean(stateParam);
     if (holeParam) {
       const num = parseInt(holeParam, 10);
       if (num >= 1 && num <= HOLE_DEFS.length) {
-        this.loadHole(num, false);
+        this.loadHole(num, false, deterministicPreset);
       }
     }
 
-    const stateParam = params.get('state');
     if (stateParam === 'tee') {
+      this.wind = { ...this.hole.def.wind };
       this.ball = createInitialBall(this.hole);
       this.stroke = 0;
       this.clubId = this.hole.def.par === 3 ? '5I' : '1W';
       this.aimDeg = this.hole.def.defaultTeeAimDeg ?? this.computeAimToCup();
+      this.selectedSpin = 'none';
       this.meterPhase = 'idle';
       this.golferFrame = 0;
       this.skyBallProgress = 0;
       this.bannerText = null;
       this.bannerSubtext = null;
     } else if (stateParam === 'flight') {
+      this.wind = { ...this.hole.def.wind };
       this.ball = createInitialBall(this.hole);
       this.stroke = 1;
       this.clubId = '1W';
       this.aimDeg = 20;
-      launchBall(this.ball, this.hole, getClubById('1W'), 0.88, 0.0, 20, this.modifiers);
+      this.selectedSpin = 'top';
+      launchBall(
+        this.ball,
+        this.hole,
+        getClubById('1W'),
+        0.88,
+        0.0,
+        20,
+        this.modifiers,
+        'perfect',
+        'top',
+      );
       this.golferFrame = 4;
       this.postImpactTimer = 0.01;
       this.meterPhase = 'locked';
       this.lockedPowerTick = 4;
       this.lockedAccTick = METER_PERFECT_TICK;
       this.lastStrikeGrade = 'perfect';
-      this.showShotCallout('PERFECT IMPACT!', 'PERFECT_PINK', 2.0);
+      this.showShotCallout('SUPER TOPSPIN!', 'GOLD', 2.0);
       this.step(42);
     } else if (stateParam === 'bunker') {
+      this.wind = { ...this.hole.def.wind };
       let bx = 135;
       let by = 92;
       if (this.hole.def.bunkerPolygons && this.hole.def.bunkerPolygons.length > 0) {
@@ -180,8 +230,10 @@ export class GolfEngine {
       this.ball.lie = 'bunker';
       this.stroke = 1;
       this.clubId = 'SW';
+      this.selectedSpin = 'back';
       this.aimTowardsCup();
     } else if (stateParam === 'green') {
+      this.wind = { ...this.hole.def.wind };
       this.ball = createInitialBall(this.hole);
       this.ball.x = this.hole.def.cup.x + 3;
       this.ball.y = this.hole.def.cup.y + 3;
@@ -190,6 +242,7 @@ export class GolfEngine {
       this.clubId = 'PT';
       this.aimTowardsCup();
     } else if (stateParam === 'holed') {
+      this.wind = { ...this.hole.def.wind };
       this.ball = createInitialBall(this.hole);
       this.ball.x = this.hole.def.cup.x;
       this.ball.y = this.hole.def.cup.y;
@@ -202,8 +255,8 @@ export class GolfEngine {
       this.bannerSubtext = 'TAP FOR NEXT HOLE';
       this.bannerTimer = 0;
     } else if (stateParam === 'scorecard') {
-      this.holeScores = [4, 3, 3];
-      this.totalScore = 10;
+      this.holeScores = [4, 3, 3, 5, 4, 2, 4, 5, 4];
+      this.totalScore = this.holeScores.reduce<number>((a, s) => a + (s ?? 0), 0);
       this.totalParSoFar = HOLE_DEFS.reduce((acc, h) => acc + h.par, 0);
       this.mode = 'scorecard';
     }
@@ -211,12 +264,14 @@ export class GolfEngine {
     this.emitUi();
   }
 
-  loadHole(holeNumber: number, showBanner = true): void {
+  loadHole(holeNumber: number, showBanner = true, deterministicWind = false): void {
     const idx = Math.max(0, Math.min(HOLE_DEFS.length - 1, holeNumber - 1));
     this.holeIndex = idx;
     this.hole = getRasterizedHole(HOLE_DEFS[idx].number);
+    this.wind = deterministicWind ? { ...this.hole.def.wind } : rollRandomWind(this.hole.def);
     this.ball = createInitialBall(this.hole);
     this.stroke = 0;
+    this.selectedSpin = 'none';
     this.meterPhase = 'idle';
     this.meterPos = METER_PERFECT_TICK;
     this.lockedPowerTick = null;
@@ -316,12 +371,61 @@ export class GolfEngine {
     this.audio.playBlip();
   }
 
+  setSpin(spin: SpinType): void {
+    if (this.mode !== 'play' || this.ball.inFlight || this.meterPhase !== 'idle' || this.isPuttingView || this.pendingNextHole) {
+      return;
+    }
+    this.selectedSpin = spin;
+    this.emitUi();
+  }
+
+  cycleSpin(): void {
+    const order: readonly SpinType[] = ['none', 'back', 'top', 'draw', 'fade'];
+    const idx = order.indexOf(this.selectedSpin);
+    this.setSpin(order[(idx + 1) % order.length]);
+    this.audio.playClubTick();
+  }
+
+  private handleBallStrikerTap(canvasX: number, canvasY: number): boolean {
+    if (this.isPuttingView || this.ball.inFlight || this.meterPhase !== 'idle' || this.pendingNextHole) {
+      return false;
+    }
+    const { x, y, w, h } = BALL_STRIKER_BOX;
+    if (canvasX < x - 2 || canvasX > x + w + 2 || canvasY < y - 2 || canvasY > y + h + 2) {
+      return false;
+    }
+    // Tap bottom label strip -> cycle cleanly through spin presets
+    if (canvasY >= y + h - 13) {
+      this.cycleSpin();
+      return true;
+    }
+    // Direct quadrant tap on the dimpled pixel golf ball!
+    const cx = x + Math.floor(w / 2);
+    const cy = y + 14;
+    const dx = canvasX - cx;
+    const dy = canvasY - cy;
+    let target: SpinType = 'none';
+    if (Math.hypot(dx, dy) >= 3.5) {
+      if (Math.abs(dy) >= Math.abs(dx)) {
+        target = dy < 0 ? 'top' : 'back';
+      } else {
+        target = dx < 0 ? 'fade' : 'draw';
+      }
+    }
+    // Tapping the already-active quadrant toggles cleanly back to center!
+    this.setSpin(this.selectedSpin === target ? 'none' : target);
+    this.audio.playClubTick();
+    return true;
+  }
+
   /**
    * Direct canvas touch handler (tap-only aiming, zero fast drag!):
-   * - Scorecard / Active Swing / Banner / Bottom half: drives Tap 1/2/3 swing or continue
-   * - Top half (y < DIVIDER_Y): tap left side nudges aim left, tap right side nudges aim right!
+   * - Scorecard / Active Swing / Banner: drives Tap 2/3 or continue
+   * - Ball Striker widget (bottom-right when idle): sets Back/Top/Draw/Fade spin!
+   * - Bottom half: drives Tap 1/2/3 swing
+   * - Top half (y < DIVIDER_Y): tap left nudges aim left, tap right nudges aim right!
    */
-  handleCanvasPointerDown(canvasX: number, canvasY: number): 'aim-left' | 'aim-right' | 'swing' | 'none' {
+  handleCanvasPointerDown(canvasX: number, canvasY: number): 'aim-left' | 'aim-right' | 'spin' | 'swing' | 'none' {
     this.audio.unlock();
 
     if (this.mode === 'scorecard') {
@@ -330,8 +434,6 @@ export class GolfEngine {
     }
     if (this.mode !== 'play') return 'none';
 
-    // CRITICAL MOBILE UX FIX: Once a swing or banner is active, tapping ANYWHERE on the canvas
-    // (top OR bottom half!) drives Tap 2 / Tap 3 / Continue so a slightly high thumb never drops a tap!
     if (
       this.meterPhase === 'power' ||
       this.meterPhase === 'accuracy' ||
@@ -340,6 +442,11 @@ export class GolfEngine {
     ) {
       this.pressAction();
       return 'swing';
+    }
+
+    // Check Hot Shots Ball Striker widget BEFORE starting a swing!
+    if (this.handleBallStrikerTap(canvasX, canvasY)) {
+      return 'spin';
     }
 
     if (canvasY >= DIVIDER_Y) {
@@ -512,13 +619,19 @@ export class GolfEngine {
     return { accuracy: 0.35 + severity * 0.65, grade: 'slow' };
   }
 
-  triggerDeterministicSwing(power: number, accuracy = 0, grade: StrikeGrade = 'nice'): void {
+  triggerDeterministicSwing(
+    power: number,
+    accuracy = 0,
+    grade: StrikeGrade = 'nice',
+    spin: SpinType = this.selectedSpin,
+  ): void {
     if (this.mode !== 'play') this.mode = 'play';
     this.bannerText = null;
     this.bannerSubtext = null;
     this.bannerTimer = 0;
     this.pendingNextHole = false;
     this.overSwung = false;
+    this.selectedSpin = spin;
     const span = METER_PERFECT_TICK - METER_MAX_POWER_TICK;
     this.lockedPowerTick = Math.max(
       METER_MAX_POWER_TICK,
@@ -531,6 +644,7 @@ export class GolfEngine {
   private executeShot(power: number, accuracy: number, grade: StrikeGrade): void {
     const club = getClubById(this.clubId);
     const wasBunker = this.ball.lie === 'bunker';
+    const activeSpin: SpinType = club.isPutter ? 'none' : this.selectedSpin;
     this.shotStartLie = this.ball.lie;
     this.stroke += 1;
     this.meterPhase = 'locked';
@@ -540,13 +654,27 @@ export class GolfEngine {
     this.skyBallProgress = 0;
     this.lastEmittedFlightMeters = -1;
 
-    launchBall(this.ball, this.hole, club, power, accuracy, this.aimDeg, this.modifiers, grade);
+    launchBall(
+      this.ball,
+      this.hole,
+      club,
+      power,
+      accuracy,
+      this.aimDeg,
+      this.modifiers,
+      grade,
+      activeSpin,
+    );
     this.audio.playSwingHit(Boolean(club.isPutter), wasBunker);
 
     if (!club.isPutter) {
       if (grade === 'perfect') {
         this.audio.playPerfectImpact();
-        this.showShotCallout('PERFECT IMPACT!', 'PERFECT_PINK', 1.8);
+        if (activeSpin === 'back') this.showShotCallout('SUPER BACKSPIN!', 'SKY_BLUE', 1.9);
+        else if (activeSpin === 'top') this.showShotCallout('SUPER TOPSPIN!', 'GOLD', 1.9);
+        else if (activeSpin === 'draw') this.showShotCallout('SUPER DRAW!', 'PERFECT_PINK', 1.9);
+        else if (activeSpin === 'fade') this.showShotCallout('SUPER FADE!', 'PERFECT_PINK', 1.9);
+        else this.showShotCallout('PERFECT IMPACT!', 'PERFECT_PINK', 1.8);
       } else if (grade === 'fast') {
         this.audio.playFastMiss();
         this.showShotCallout('FAST! HOOK', 'GOLD', 1.5);
@@ -570,8 +698,9 @@ export class GolfEngine {
   private advanceHole(): void {
     this.pendingNextHole = false;
     if (this.holeIndex + 1 < HOLE_DEFS.length) {
-      this.loadHole(this.holeIndex + 2, true);
+      this.loadHole(this.holeIndex + 2, true, false);
     } else {
+      this.saveBestScore(this.totalScore);
       this.mode = 'scorecard';
       this.bannerText = null;
       this.bannerSubtext = null;
@@ -670,10 +799,10 @@ export class GolfEngine {
       }
     }
 
-    // Ball physics
+    // Ball physics (uses active randomized per-hole wind!)
     if (this.ball.inFlight) {
       const club = getClubById(this.clubId);
-      const events = stepBallPhysics(this.ball, this.hole, club, this.modifiers, FIXED_DT);
+      const events = stepBallPhysics(this.ball, this.hole, club, this.modifiers, FIXED_DT, this.wind);
 
       const liveMeters = Math.max(
         1,
@@ -774,6 +903,7 @@ export class GolfEngine {
     this.lockedAccTick = null;
     this.overSwung = false;
     this.lastStrikeGrade = null;
+    this.selectedSpin = 'none';
     this.golferFrame = 0;
     this.postImpactTimer = 0;
     this.skyBallProgress = 0;
@@ -787,12 +917,15 @@ export class GolfEngine {
     const renderState: RenderState = {
       mode: this.mode,
       hole: this.hole,
+      wind: this.wind,
       ball: this.ball,
       club: getClubById(this.clubId),
       aimDeg: this.aimDeg,
+      selectedSpin: this.selectedSpin,
       stroke: this.stroke,
       totalScore: this.totalScore,
       totalParSoFar: this.totalParSoFar,
+      bestScore: this.bestScore,
       holeScores: this.holeScores,
       holePars: HOLE_DEFS.map((h) => h.par),
       meterPhase: this.meterPhase,
@@ -821,11 +954,15 @@ export class GolfEngine {
     return {
       mode: this.mode,
       holeNumber: this.hole.def.number,
+      totalHoles: HOLE_DEFS.length,
       par: this.hole.def.par,
       stroke: this.stroke,
       totalScore: this.totalScore,
+      bestScore: this.bestScore,
       clubId: this.clubId,
       aimDeg: this.aimDeg,
+      selectedSpin: this.selectedSpin,
+      wind: { ...this.wind },
       lie: this.ball.lie,
       isPuttingView: this.isPuttingView,
       isHoled: this.pendingNextHole,

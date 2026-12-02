@@ -5,6 +5,7 @@ export const FIXED_DT = 1 / 60;
 const GRAVITY = 19.6; // Snappy arcade NES flight feel (m/s^2)
 
 export type StrikeGrade = 'perfect' | 'nice' | 'fast' | 'slow' | 'shank';
+export type SpinType = 'none' | 'back' | 'top' | 'draw' | 'fade';
 
 export interface BallState {
   /** Map pixel position */
@@ -16,8 +17,12 @@ export interface BallState {
   vx: number;
   vy: number;
   vz: number;
-  /** Lateral hook/slice spin factor (-1 = strong hook left, +1 = strong slice right) */
+  /** Lateral hook/slice + intentional draw/fade spin factor (- = curves left, + = curves right) */
   spin: number;
+  /** Selected Ball Striker spin type for this shot */
+  shotSpin: SpinType;
+  /** True when Backspin/Topspin paired with PERFECT IMPACT! */
+  superSpin: boolean;
   inFlight: boolean;
   bounces: number;
   lie: TerrainType;
@@ -44,6 +49,8 @@ export interface LaunchContext {
   aimDeg: number; // 0 = north (up on map), +90 = east (right)
   lie: TerrainType;
   hole: RasterizedHole;
+  shotSpin: SpinType;
+  superSpin: boolean;
   vx: number;
   vy: number;
   vz: number;
@@ -54,6 +61,7 @@ export interface StepContext {
   ball: BallState;
   hole: RasterizedHole;
   club: ClubSpec;
+  wind: Vec2;
   dt: number;
   ax: number;
   ay: number;
@@ -75,10 +83,12 @@ export interface ShotModifier {
 export const defaultWindModifier: ShotModifier = {
   id: 'standard-wind',
   onAirStep(ctx) {
-    // Hot Shots style loft-scaled wind bite: high-loft irons/wedges catch ~1.8x more breeze than 1W!
-    const loftScale = 0.55 + (ctx.club.loftDeg / 56) * 0.75;
-    ctx.ax += ctx.hole.def.wind.x * 0.52 * loftScale;
-    ctx.ay += ctx.hole.def.wind.y * 0.52 * loftScale;
+    // Hot Shots style loft-scaled wind bite: Topspin pierces wind, Backspin rides it higher!
+    const spinWindFactor =
+      ctx.ball.shotSpin === 'top' ? 0.72 : ctx.ball.shotSpin === 'back' ? 1.18 : 1.0;
+    const loftScale = (0.55 + (ctx.club.loftDeg / 56) * 0.75) * spinWindFactor;
+    ctx.ax += ctx.wind.x * 0.52 * loftScale;
+    ctx.ay += ctx.wind.y * 0.52 * loftScale;
   },
 };
 
@@ -98,6 +108,8 @@ export function createInitialBall(hole: RasterizedHole): BallState {
     vy: 0,
     vz: 0,
     spin: 0,
+    shotSpin: 'none',
+    superSpin: false,
     inFlight: false,
     bounces: 0,
     lie: 'tee',
@@ -116,13 +128,18 @@ export function launchBall(
   aimDeg: number,
   modifiers: readonly ShotModifier[] = [defaultWindModifier],
   strikeGrade: StrikeGrade = 'nice',
+  shotSpin: SpinType = 'none',
 ): void {
   const clampedPower = Math.max(0.08, Math.min(1.06, power));
   const clampedAcc = Math.max(-1.0, Math.min(1.0, accuracy));
+  const activeSpin: SpinType = club.isPutter ? 'none' : shotSpin;
+  const isSuper = !club.isPutter && strikeGrade === 'perfect' && activeSpin !== 'none';
 
   ball.lastSafePos = { x: ball.x, y: ball.y };
   ball.trail = [{ x: ball.x, y: ball.y }];
   ball.bounces = 0;
+  ball.shotSpin = activeSpin;
+  ball.superSpin = isSuper;
   ball.lippedOutThisShot = false;
   ball.inFlight = true;
 
@@ -131,34 +148,43 @@ export function launchBall(
   if (ball.lie === 'rough') lieMult = club.roughPenalty;
   else if (ball.lie === 'bunker') lieMult = club.bunkerPenalty;
 
-  // Hot Shots Golf 3-tier Strike Grade modulation!
+  // Hot Shots Golf 3-tier Strike Grade + Ball Striker Spin modulation!
   let gradePowerMult = 1.0;
   let loftAdjustDeg = 0;
   let extraAngleDeg = 0;
   if (!club.isPutter) {
     if (strikeGrade === 'perfect') {
-      gradePowerMult = 1.05; // +5% Perfect Impact bonus carry!
+      gradePowerMult = 1.05;
     } else if (strikeGrade === 'fast') {
-      // Rabbit (too early): sharp pull/hook left + lower hotter flight
       gradePowerMult = 0.96;
       loftAdjustDeg = -3;
       extraAngleDeg = clampedAcc * 11 * club.curveFactor;
     } else if (strikeGrade === 'slow') {
-      // Turtle (too late): push/slice right + noticeable distance loss
       gradePowerMult = 0.86;
       loftAdjustDeg = 2;
       extraAngleDeg = clampedAcc * 12 * club.curveFactor;
     } else if (strikeGrade === 'shank') {
-      // Skull (way off / missed impact): brutal duff!
       gradePowerMult = 0.58;
       loftAdjustDeg = -5;
       extraAngleDeg = (clampedAcc === 0 ? 1 : Math.sign(clampedAcc)) * 18 * club.curveFactor;
+    }
+
+    // Ball Striker spin loft & subtle initial start-line shaping
+    if (activeSpin === 'back') {
+      loftAdjustDeg += 5;
+      gradePowerMult *= 0.96;
+    } else if (activeSpin === 'top') {
+      loftAdjustDeg -= 4;
+      gradePowerMult *= 0.98; // carry slightly lower, big forward roll!
+    } else if (activeSpin === 'draw') {
+      extraAngleDeg += 4; // starts slightly right, curves back left!
+    } else if (activeSpin === 'fade') {
+      extraAngleDeg -= 4; // starts slightly left, curves back right!
     }
   }
 
   const effectivePower = clampedPower * lieMult * gradePowerMult;
 
-  // Aim direction in map coords: 0 deg = up (0, -1), +90 deg = right (+1, 0)
   const initialAngleRad = ((aimDeg + extraAngleDeg) * Math.PI) / 180;
   const dirX = Math.sin(initialAngleRad);
   const dirY = -Math.cos(initialAngleRad);
@@ -167,6 +193,11 @@ export function launchBall(
   let vy = 0;
   let vz = 0;
   let spin = strikeGrade === 'perfect' || strikeGrade === 'nice' ? 0 : clampedAcc * club.curveFactor * 1.45;
+  if (!club.isPutter) {
+    const shapeAmt = isSuper ? 1.15 : 0.82;
+    if (activeSpin === 'draw') spin -= shapeAmt; // bends left
+    else if (activeSpin === 'fade') spin += shapeAmt; // bends right
+  }
 
   if (club.isPutter) {
     const targetDist = club.maxTotalMeters * Math.pow(effectivePower, 1.35);
@@ -193,6 +224,8 @@ export function launchBall(
     aimDeg,
     lie: ball.lie,
     hole,
+    shotSpin: activeSpin,
+    superSpin: isSuper,
     vx,
     vy,
     vz,
@@ -215,6 +248,7 @@ export function stepBallPhysics(
   club: ClubSpec,
   modifiers: readonly ShotModifier[] = [defaultWindModifier],
   dt = FIXED_DT,
+  activeWind: Vec2 = hole.def.wind,
 ): PhysicsEvent[] {
   const events: PhysicsEvent[] = [];
   if (!ball.inFlight) return events;
@@ -227,19 +261,20 @@ export function stepBallPhysics(
       ball,
       hole,
       club,
+      wind: activeWind,
       dt,
       ax: 0,
       ay: 0,
       az: -GRAVITY,
     };
 
-    // Magnus hook/slice curve perpendicular to current horizontal velocity
+    // Magnus hook/slice & Hot Shots Draw/Fade curve perpendicular to current horizontal velocity
     const hSpeed = Math.hypot(ball.vx, ball.vy);
     if (hSpeed > 0.5 && Math.abs(ball.spin) > 0.02) {
       // Right-hand perpendicular of (vx, vy) in screen coords (y down) is (-vy, vx)
       const perpX = -ball.vy / hSpeed;
       const perpY = ball.vx / hSpeed;
-      const curveAccel = ball.spin * 4.8;
+      const curveAccel = ball.spin * 10.5;
       ctx.ax += perpX * curveAccel;
       ctx.ay += perpY * curveAccel;
     }
@@ -304,9 +339,8 @@ export function stepBallPhysics(
               ? 0.22
               : 0.30;
 
-      // Realistic turf bite on first landing (driver ~20-30m roll, wedges stop fast, sand plugs!)
-      // Subsequent small hops preserve ~68% of rolling speed.
-      const horizDamp =
+      // Realistic turf bite + Hot Shots Backspin / Topspin bounce physics!
+      let horizDamp =
         ball.bounces === 0
           ? terrain === 'bunker'
             ? 0.04
@@ -319,10 +353,21 @@ export function stepBallPhysics(
             ? 0.25
             : 0.68;
 
+      if (ball.bounces === 0 && (terrain === 'green' || terrain === 'fairway')) {
+        if (ball.shotSpin === 'back') {
+          // Backspin bites hard; SUPER BACKSPIN zips backward slightly on landing!
+          horizDamp = ball.superSpin ? -0.09 : 0.035;
+        } else if (ball.shotSpin === 'top') {
+          // Topspin kicks forward for big extra rollout!
+          horizDamp *= ball.superSpin ? 1.85 : 1.5;
+        }
+      }
+
       ball.bounces++;
       events.push({ type: 'bounce', terrain });
-      ball.vx *= Math.min(0.75, horizDamp);
-      ball.vy *= Math.min(0.75, horizDamp);
+      const clampedDamp = Math.max(-0.15, Math.min(0.75, horizDamp));
+      ball.vx *= clampedDamp;
+      ball.vy *= clampedDamp;
       ball.spin *= 0.3;
 
       const nextVz = -ball.vz * restitution;
@@ -352,6 +397,7 @@ export function stepBallPhysics(
       ball,
       hole,
       club,
+      wind: activeWind,
       dt,
       ax: 0,
       ay: 0,

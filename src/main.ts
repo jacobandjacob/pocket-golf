@@ -5,7 +5,7 @@ import { GolfEngine, PublicGolfState } from './game/engine';
 import { renderPixelTextToCanvas } from './render/font8x8';
 import { PALETTE } from './render/palette';
 import { NES_HEIGHT, NES_WIDTH } from './render/pixelBuffer';
-import { FIXED_DT } from './sim/physics';
+import { FIXED_DT, SpinType, StrikeGrade } from './sim/physics';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -52,7 +52,7 @@ function syncDeckUi(state: PublicGolfState): void {
     state.mode === 'scorecard'
       ? 'REPLAY'
       : state.isHoled
-        ? state.holeNumber < 3
+        ? state.holeNumber < state.totalHoles
           ? 'NEXT HOLE'
           : 'SCORECARD'
         : `${club.id} ${clubYards}y`;
@@ -163,6 +163,10 @@ window.addEventListener('keydown', (e) => {
     case 'Enter':
       engine.pressAction();
       break;
+    case 'x':
+    case 'X':
+      engine.cycleSpin();
+      break;
     case 'm':
     case 'M':
       engine.audio.toggleMute();
@@ -182,8 +186,9 @@ declare global {
       step: (frames?: number) => PublicGolfState;
       setAim: (deg: number) => PublicGolfState;
       setClub: (id: ClubId) => PublicGolfState;
-      swing: (power: number, accuracy?: number) => PublicGolfState;
-      loadHole: (num: number) => PublicGolfState;
+      setSpin: (spin: SpinType) => PublicGolfState;
+      swing: (power: number, accuracy?: number, grade?: StrikeGrade, spin?: SpinType) => PublicGolfState;
+      loadHole: (num: number, deterministicWind?: boolean) => PublicGolfState;
       pressAction: () => PublicGolfState;
       getState: () => PublicGolfState;
       renderNow: () => void;
@@ -207,13 +212,18 @@ window.__golf = {
     engine.renderTo(ctx);
     return engine.getPublicState();
   },
-  swing(power: number, accuracy = 0) {
-    engine.triggerDeterministicSwing(power, accuracy);
+  setSpin(spin: SpinType) {
+    engine.setSpin(spin);
     engine.renderTo(ctx);
     return engine.getPublicState();
   },
-  loadHole(num: number) {
-    engine.loadHole(num, false);
+  swing(power: number, accuracy = 0, grade: StrikeGrade = 'nice', spin?: SpinType) {
+    engine.triggerDeterministicSwing(power, accuracy, grade, spin ?? engine.selectedSpin);
+    engine.renderTo(ctx);
+    return engine.getPublicState();
+  },
+  loadHole(num: number, deterministicWind = true) {
+    engine.loadHole(num, false, deterministicWind);
     engine.renderTo(ctx);
     return engine.getPublicState();
   },

@@ -7,8 +7,9 @@ import {
   MAP_W,
   metersToYards,
   RasterizedHole,
+  Vec2,
 } from '../data/holes';
-import { BallState, computeFlatPuttPower, StrikeGrade } from '../sim/physics';
+import { BallState, computeFlatPuttPower, SpinType, StrikeGrade } from '../sim/physics';
 import {
   ALL_FONT_SAMPLE_ROWS,
   drawSmallText,
@@ -36,12 +37,16 @@ export type MeterPhase = 'idle' | 'power' | 'accuracy' | 'locked';
 export interface RenderState {
   mode: 'play' | 'contact-sheet' | 'scorecard';
   hole: RasterizedHole;
+  /** Active per-hole randomized wind vector (m/s) */
+  wind: Vec2;
   ball: BallState;
   club: ClubSpec;
   aimDeg: number;
+  selectedSpin: SpinType;
   stroke: number;
   totalScore: number;
   totalParSoFar: number;
+  bestScore: number | null;
   holeScores: readonly (number | null)[];
   holePars: readonly number[];
   meterPhase: MeterPhase;
@@ -83,6 +88,9 @@ export const HORIZON_Y = 294;
 // Corner aim nudge hitboxes inside top hole panel (logical pixels)
 export const AIM_LEFT_BOX = { x: 4, y: 176, w: 22, h: 20 };
 export const AIM_RIGHT_BOX = { x: 166, y: 176, w: 22, h: 20 };
+
+// Interactive Hot Shots Ball Striker hitbox (bottom-right of golfer scene, 36x42 logical = 72x84 CSS px!)
+export const BALL_STRIKER_BOX = { x: 152, y: 312, w: 36, h: 42 };
 
 function windArrowGlyph(wx: number, wy: number, minThreshold = 0.3): string {
   const speed = Math.hypot(wx, wy);
@@ -173,12 +181,12 @@ function renderTopHud(fb: PixelBuffer, state: RenderState): void {
   const distStr = `${displayYards}y`;
   drawSmallText(fb, distStr, NES_WIDTH - 5 - distStr.length * 6, 3, 'GOLD', 6);
 
-  // Row 2 (y=12): SHOT 1 · ±0 · W9↗ (wind in mph!)
+  // Row 2 (y=12): SHOT 1 · ±0 · W9↗ (live randomized wind in mph!)
   drawSmallText(fb, `SHOT ${state.stroke}`, 5, 12, 'WHITE', 6);
   const relPar = state.totalScore - state.totalParSoFar;
   drawSmallTextCentered(fb, formatRelPar(relPar), 96, 12, relPar < 0 ? 'GOLD' : 'WHITE', 6);
-  const windMph = Math.round(Math.hypot(state.hole.def.wind.x, state.hole.def.wind.y) * 2.237);
-  const wArrow = windArrowGlyph(state.hole.def.wind.x, state.hole.def.wind.y);
+  const windMph = Math.round(Math.hypot(state.wind.x, state.wind.y) * 2.237);
+  const wArrow = windArrowGlyph(state.wind.x, state.wind.y);
   const windStr = `W${windMph}${wArrow}`;
   drawSmallText(fb, windStr, NES_WIDTH - 5 - windStr.length * 6, 12, 'SKY_BLUE', 6);
 }
@@ -270,12 +278,12 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
     );
   }
 
-  // 5. Cup & fluttering crimson flagstick
+  // 5. Cup & fluttering crimson flagstick (matches active randomized wind!)
   const cupX = MAP_OFFSET_X + Math.round(hole.def.cup.x);
   const cupY = MAP_OFFSET_Y + Math.round(hole.def.cup.y);
   fb.fillRect(cupX - 1, cupY, 3, 2, 'VOID');
   fb.fillRect(cupX, cupY - 11, 1, 12, 'WHITE');
-  const flagDir = hole.def.wind.x < 0 ? -1 : 1;
+  const flagDir = state.wind.x < 0 ? -1 : 1;
   fb.fillRect(flagDir > 0 ? cupX + 1 : cupX - 5, cupY - 11, 5, 2, 'CAP_RED');
   fb.fillRect(flagDir > 0 ? cupX + 1 : cupX - 4, cupY - 9, 4, 2, 'CAP_RED');
 
@@ -296,9 +304,17 @@ function renderOverheadMap(fb: PixelBuffer, state: RenderState): void {
     fb.fillRect(tx, ty - 2, 1, 5, 'WHITE');
     fb.setPixel(tx, ty, 'CAP_RED');
   } else {
+    // Super Spin shots leave a special colored arcade trail!
+    const trailCol: ColorKey = state.ball.superSpin
+      ? state.ball.shotSpin === 'back'
+        ? 'SKY_BLUE'
+        : state.ball.shotSpin === 'top'
+          ? 'GOLD'
+          : 'PERFECT_PINK'
+      : 'WHITE';
     for (let i = 0; i < state.ball.trail.length; i += 2) {
       const pt = state.ball.trail[i];
-      fb.setPixel(MAP_OFFSET_X + Math.round(pt.x), MAP_OFFSET_Y + Math.round(pt.y), 'WHITE');
+      fb.setPixel(MAP_OFFSET_X + Math.round(pt.x), MAP_OFFSET_Y + Math.round(pt.y), trailCol);
     }
   }
 
@@ -565,9 +581,73 @@ function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
       fb.strokeRect(cx, cy, cw, 11, state.shotCalloutColor);
       drawSmallTextCentered(fb, state.shotCalloutText, NES_WIDTH / 2, cy + 2, state.shotCalloutColor, 6);
     }
+    // Crisp Hot Shots Ball Striker widget (bottom-right of grass on non-putting shots!)
+    if (!state.isPuttingView) {
+      renderBallStriker(fb, state.selectedSpin, state.meterPhase === 'idle' && !state.ball.inFlight);
+    }
     // Wide 28-tick Hot Shots meter bar embedded cleanly along bottom grass
     renderWideMeterBar(fb, state);
   }
+}
+
+function renderBallStriker(fb: PixelBuffer, spin: SpinType, interactive: boolean): void {
+  const { x, y, w, h } = BALL_STRIKER_BOX;
+  const activeBorder: ColorKey =
+    spin === 'none'
+      ? interactive
+        ? 'SKY_BLUE'
+        : 'DARK_BLUE'
+      : spin === 'back'
+        ? 'SKY_BLUE'
+        : spin === 'top'
+          ? 'GOLD'
+          : 'PERFECT_PINK';
+
+  // Compact navy card frame
+  fb.fillRect(x, y, w, h, 'NAVY');
+  fb.strokeRect(x, y, w, h, activeBorder);
+
+  // Chunky 21x21 dimpled pixel golf ball centered inside upper area
+  const cx = x + Math.floor(w / 2);
+  const cy = y + 14;
+  const r = 10;
+  fb.fillCircle(cx, cy, r + 1, 'VOID');
+  fb.fillCircle(cx, cy, r, 'WHITE');
+  // Subtle pixel golf-ball dimples & lower-right shade
+  const dimples: readonly [number, number][] = [
+    [-4, -4], [0, -5], [4, -4],
+    [-5, 0], [0, 0], [5, 0],
+    [-4, 4], [0, 5], [4, 4],
+    [2, -2], [-2, 2], [6, 3], [3, 6],
+  ];
+  for (const [dx, dy] of dimples) {
+    fb.setPixel(cx + dx, cy + dy, 'CLUB_GRAY');
+  }
+
+  // Subtle crosshairs for tap quadrants
+  fb.setPixel(cx, cy - 8, 'HUD_BLUE');
+  fb.setPixel(cx, cy + 8, 'HUD_BLUE');
+  fb.setPixel(cx - 8, cy, 'HUD_BLUE');
+  fb.setPixel(cx + 8, cy, 'HUD_BLUE');
+
+  // Red/gold Hot Shots impact target dot showing exact strike point on ball!
+  let dx = 0;
+  let dy = 0;
+  if (spin === 'top') dy = -6;
+  else if (spin === 'back') dy = 6;
+  else if (spin === 'fade') dx = -6;
+  else if (spin === 'draw') dx = 6;
+
+  fb.fillRect(cx + dx - 2, cy + dy - 2, 5, 5, 'CAP_RED');
+  fb.fillRect(cx + dx - 1, cy + dy - 1, 3, 3, 'GOLD');
+  fb.setPixel(cx + dx, cy + dy, 'WHITE');
+
+  // Crisp 4-char label tucked at bottom of widget
+  const label =
+    spin === 'none' ? 'SPIN' : spin === 'back' ? 'BACK' : spin === 'top' ? 'TOP' : spin === 'draw' ? 'DRAW' : 'FADE';
+  const lblCol: ColorKey =
+    spin === 'none' ? 'WHITE' : spin === 'back' ? 'SKY_BLUE' : spin === 'top' ? 'GOLD' : 'PERFECT_PINK';
+  drawSmallTextCentered(fb, label, cx, y + h - 10, lblCol, 6);
 }
 
 function renderSceneCuePill(fb: PixelBuffer, state: RenderState): void {
@@ -765,24 +845,25 @@ function renderBanner(fb: PixelBuffer, title: string, sub: string | null): void 
 }
 
 function renderScorecard(fb: PixelBuffer, state: RenderState): void {
-  // Full-screen sunny-accented portrait scorecard
+  // Full 9-Hole Front Nine Scorecard (Par 36) + Personal Best!
   fb.fillRect(0, 0, NES_WIDTH, NES_HEIGHT, 'NAVY');
   fb.strokeRect(6, 6, NES_WIDTH - 12, NES_HEIGHT - 12, 'SKY_BLUE');
   fb.strokeRect(9, 9, NES_WIDTH - 18, NES_HEIGHT - 18, 'WHITE');
 
-  drawTextCentered(fb, 'SCORECARD', 96, 24, 'GOLD', 8);
-  fb.fillRect(18, 38, NES_WIDTH - 36, 2, 'SKY_BLUE');
+  drawTextCentered(fb, 'SCORECARD', 96, 18, 'GOLD', 8);
+  fb.fillRect(16, 30, NES_WIDTH - 32, 2, 'SKY_BLUE');
 
-  drawSmallText(fb, 'HOLE', 20, 50, 'SKY_BLUE', 6);
-  drawSmallText(fb, 'PAR', 76, 50, 'SKY_BLUE', 6);
-  drawSmallText(fb, 'SCR', 112, 50, 'SKY_BLUE', 6);
-  drawSmallText(fb, '+/-', 150, 50, 'SKY_BLUE', 6);
-  fb.fillRect(18, 62, NES_WIDTH - 36, 1, 'HUD_BLUE');
+  drawSmallText(fb, 'HOLE', 18, 36, 'SKY_BLUE', 6);
+  drawSmallText(fb, 'PAR', 76, 36, 'SKY_BLUE', 6);
+  drawSmallText(fb, 'SCR', 112, 36, 'SKY_BLUE', 6);
+  drawSmallText(fb, '+/-', 150, 36, 'SKY_BLUE', 6);
+  fb.fillRect(16, 46, NES_WIDTH - 32, 1, 'HUD_BLUE');
 
   let totalPar = 0;
   let totalStrokes = 0;
+  const rowStep = state.holePars.length > 5 ? 16 : 26;
   for (let i = 0; i < state.holePars.length; i++) {
-    const y = 76 + i * 28;
+    const y = 52 + i * rowStep;
     const par = state.holePars[i];
     const score = state.holeScores[i] ?? par;
     totalPar += par;
@@ -790,37 +871,52 @@ function renderScorecard(fb: PixelBuffer, state: RenderState): void {
     const diff = score - par;
     const diffCol: ColorKey = diff < 0 ? 'GOLD' : diff === 0 ? 'WHITE' : 'CAP_RED';
 
-    drawSmallText(fb, `OUT ${i + 1}`, 20, y, 'WHITE', 6);
+    drawSmallText(fb, `OUT ${i + 1}`, 18, y, 'WHITE', 6);
     drawSmallText(fb, `${par}`, 82, y, 'WHITE', 6);
     drawSmallText(fb, `${score}`, 118, y, 'WHITE', 6);
     drawSmallText(fb, formatRelPar(diff), 150, y, diffCol, 6);
   }
 
-  fb.fillRect(18, 162, NES_WIDTH - 36, 2, 'SKY_BLUE');
+  const totalLineY = 52 + state.holePars.length * rowStep + 4;
+  fb.fillRect(16, totalLineY, NES_WIDTH - 32, 2, 'SKY_BLUE');
   const totalDiff = totalStrokes - totalPar;
-  drawSmallText(fb, 'TOTAL', 20, 174, 'GOLD', 6);
-  drawSmallText(fb, `${totalPar}`, 80, 174, 'WHITE', 6);
-  drawSmallText(fb, `${totalStrokes}`, 116, 174, 'GOLD', 6);
-  drawSmallText(fb, formatRelPar(totalDiff), 150, 174, totalDiff <= 0 ? 'GOLD' : 'CAP_RED', 6);
+  drawSmallText(fb, 'TOTAL', 18, totalLineY + 7, 'GOLD', 6);
+  drawSmallText(fb, `${totalPar}`, 78, totalLineY + 7, 'WHITE', 6);
+  drawSmallText(fb, `${totalStrokes}`, 114, totalLineY + 7, 'GOLD', 6);
+  drawSmallText(fb, formatRelPar(totalDiff), 150, totalLineY + 7, totalDiff <= 0 ? 'GOLD' : 'CAP_RED', 6);
+
+  if (state.bestScore !== null) {
+    const bestDiff = state.bestScore - totalPar;
+    drawSmallTextCentered(
+      fb,
+      `BEST ROUND: ${state.bestScore} (${formatRelPar(bestDiff)})`,
+      96,
+      totalLineY + 20,
+      'SKY_BLUE',
+      6,
+    );
+  }
 
   // Celebratory mini sunny golfer admiring his round right inside the scorecard!
-  fb.fillRect(18, 200, NES_WIDTH - 36, 98, 'SKY_BLUE');
-  fb.fillRect(18, 256, NES_WIDTH - 36, 42, 'FAIRWAY');
-  fb.drawSprite(130, 232, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 2);
-  fb.drawSprite(150, 234, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 2);
-  drawGolfer(fb, 76, 290, 6, 2, false);
-  fb.strokeRect(18, 200, NES_WIDTH - 36, 98, 'SKY_BLUE');
+  const boxY = Math.max(232, totalLineY + 32);
+  const boxH = 82;
+  fb.fillRect(16, boxY, NES_WIDTH - 32, boxH, 'SKY_BLUE');
+  fb.fillRect(16, boxY + 46, NES_WIDTH - 32, boxH - 46, 'FAIRWAY');
+  fb.drawSprite(130, boxY + 22, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 2);
+  fb.drawSprite(150, boxY + 24, HORIZON_TREE_SPRITE, HORIZON_TREE_LEGEND, 2);
+  drawGolfer(fb, 76, boxY + boxH - 6, 6, 2, false);
+  fb.strokeRect(16, boxY, NES_WIDTH - 32, boxH, 'SKY_BLUE');
 
   const rating =
-    totalDiff <= -2
-      ? 'PRO CHAMPION!'
+    totalDiff <= -3
+      ? 'TOUR CHAMPION!'
       : totalDiff <= 0
         ? 'GREAT ROUND!'
-        : totalDiff <= 3
+        : totalDiff <= 5
           ? 'NICE TRY!'
           : 'KEEP PRACTICING!';
-  drawSmallTextCentered(fb, rating, 96, 314, 'GOLD', 6);
-  drawSmallTextCentered(fb, 'TAP SCREEN TO REPLAY', 96, 342, 'WHITE', 6);
+  drawSmallTextCentered(fb, rating, 96, boxY + boxH + 10, 'GOLD', 6);
+  drawSmallTextCentered(fb, 'TAP SCREEN TO REPLAY', 96, boxY + boxH + 24, 'WHITE', 6);
 }
 
 function renderContactSheet(fb: PixelBuffer): void {

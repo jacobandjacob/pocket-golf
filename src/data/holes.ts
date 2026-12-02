@@ -42,8 +42,10 @@ export interface HoleDef {
   cup: Vec2;
   /** Optional initial default tee aim offset (deg) so tee shot aims cleanly down fairway */
   defaultTeeAimDeg?: number;
-  /** Constant base wind in m/s (dx = east, dy = south) */
+  /** Default deterministic wind in m/s (used for URL test presets) */
   wind: Vec2;
+  /** Randomized wind speed range in m/s for real play (each hole/round feels fresh!) */
+  windRangeMs: readonly [number, number];
   /** Green slope vector (m/s^2 acceleration on putting green) */
   greenSlope: Vec2;
   landPolygons?: readonly (readonly Vec2[])[];
@@ -128,8 +130,31 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** Rolls a fresh randomized 360° wind vector within the hole's wind speed range */
+export function rollRandomWind(def: HoleDef): Vec2 {
+  const [minSpd, maxSpd] = def.windRangeMs;
+  const spd = minSpd + Math.random() * (maxSpd - minSpd);
+  const angle = Math.random() * Math.PI * 2;
+  return {
+    x: Number((Math.cos(angle) * spd).toFixed(2)),
+    y: Number((Math.sin(angle) * spd).toFixed(2)),
+  };
+}
+
+/**
+ * Full 9-Hole Front Nine (Par 36):
+ * 1: Par 4 (350y) Straight Opener
+ * 2: Par 4 (395y) Iconic NES Dogleg Left w/ Lake
+ * 3: Par 3 (170y) Peninsula Green
+ * 4: Par 5 (545y) Sweeping S-Curve Bomber
+ * 5: Par 4 (375y) Sharp Dogleg Right (Fade hole!)
+ * 6: Par 3 (145y) True 360° Island Green (Backspin hole!)
+ * 7: Par 4 (415y) Split Fairway ("The Fork")
+ * 8: Par 5 (575y) Long Bunker Gauntlet (Topspin hole!)
+ * 9: Par 4 (430y) Championship Cape Bay Closer (Draw hole!)
+ */
 export const HOLE_DEFS: readonly HoleDef[] = [
-  // HOLE 1: Par 4, 320m — Wide sunlit classic opener
+  // HOLE 1: Par 4, 350y (320m) — Classic warm-up straightaway
   {
     number: 1,
     label: 'OUT 1',
@@ -140,6 +165,7 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     cup: { x: 96, y: 24 },
     defaultTeeAimDeg: 0,
     wind: { x: 2.8, y: 0.6 },
+    windRangeMs: [1.0, 3.6],
     greenSlope: { x: 0.34, y: 0.16 },
     landPolygons: [
       [
@@ -183,7 +209,7 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     treeSeed: 101,
   },
 
-  // HOLE 2: Par 4, 361m — Iconic dogleg around shimmering central-left lake (expanded cleanly to 192x178!)
+  // HOLE 2: Par 4, 395y (361m) — Iconic NES Golf dogleg left around central lake
   {
     number: 2,
     label: 'OUT 2',
@@ -194,6 +220,7 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     cup: { x: 74, y: 26 },
     defaultTeeAimDeg: 22,
     wind: { x: 3.6, y: -1.8 },
+    windRangeMs: [1.5, 4.5],
     greenSlope: { x: -0.44, y: 0.24 },
     landPolygons: [
       [
@@ -242,7 +269,6 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     teeBox: { x: 58, y: 152, w: 40, h: 12 },
     greenShape: { cx: 74, cy: 26, rx: 18, ry: 7 },
     bunkerPolygons: [
-      // Top-left curved greenside bunker
       [
         { x: 50, y: 24 },
         { x: 56, y: 18 },
@@ -251,7 +277,6 @@ export const HOLE_DEFS: readonly HoleDef[] = [
         { x: 62, y: 23 },
         { x: 54, y: 27 },
       ],
-      // Bottom-right curved greenside bunker
       [
         { x: 76, y: 35 },
         { x: 86, y: 33 },
@@ -260,7 +285,6 @@ export const HOLE_DEFS: readonly HoleDef[] = [
         { x: 88, y: 37 },
         { x: 78, y: 38 },
       ],
-      // Mid-right angled crescent fairway bunker
       [
         { x: 136, y: 80 },
         { x: 143, y: 86 },
@@ -271,7 +295,6 @@ export const HOLE_DEFS: readonly HoleDef[] = [
       ],
     ],
     waterPolygons: [
-      // Sweeping iconic central-left lake
       [
         { x: 28, y: 44 },
         { x: 42, y: 42 },
@@ -292,7 +315,7 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     waterDrop: { x: 112, y: 114 },
   },
 
-  // HOLE 3: Par 3, 155m — Water-guarded peninsula green
+  // HOLE 3: Par 3, 170y (155m) — Water-guarded peninsula green
   {
     number: 3,
     label: 'OUT 3',
@@ -303,6 +326,7 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     cup: { x: 96, y: 36 },
     defaultTeeAimDeg: 0,
     wind: { x: -4.8, y: 1.4 },
+    windRangeMs: [2.2, 5.4],
     greenSlope: { x: 0.32, y: 0.42 },
     landPolygons: [
       [
@@ -352,6 +376,359 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     ],
     treeSeed: 303,
     waterDrop: { x: 96, y: 136 },
+  },
+
+  // HOLE 4: Par 5, 545y (498m) — Long sweeping S-Curve Par 5! (Topspin bomber dream!)
+  {
+    number: 4,
+    label: 'OUT 4',
+    par: 5,
+    distanceMeters: 498,
+    metersPerPx: 3.6,
+    tee: { x: 54, y: 160 },
+    cup: { x: 128, y: 22 },
+    defaultTeeAimDeg: 26,
+    wind: { x: 2.4, y: -2.6 },
+    windRangeMs: [1.8, 4.8],
+    greenSlope: { x: -0.38, y: 0.32 },
+    landPolygons: [
+      [
+        { x: 82, y: 8 },
+        { x: 142, y: 8 },
+        { x: 168, y: 26 },
+        { x: 168, y: 66 },
+        { x: 158, y: 104 },
+        { x: 166, y: 146 },
+        { x: 148, y: 177 },
+        { x: 14, y: 177 },
+        { x: 16, y: 132 },
+        { x: 38, y: 98 },
+        { x: 40, y: 64 },
+        { x: 56, y: 28 },
+      ],
+    ],
+    fairwayPolygons: [
+      [
+        { x: 100, y: 24 },
+        { x: 148, y: 26 },
+        { x: 144, y: 58 },
+        { x: 110, y: 80 },
+        { x: 128, y: 116 },
+        { x: 114, y: 146 },
+        { x: 74, y: 160 },
+        { x: 38, y: 160 },
+        { x: 46, y: 126 },
+        { x: 82, y: 112 },
+        { x: 64, y: 74 },
+        { x: 80, y: 40 },
+      ],
+    ],
+    teeBox: { x: 38, y: 154, w: 32, h: 11 },
+    greenShape: { cx: 126, cy: 23, rx: 16, ry: 8 },
+    bunkerShapes: [
+      { cx: 130, cy: 114, rx: 6, ry: 11, rot: 0.2 },
+      { cx: 64, cy: 74, rx: 6, ry: 10, rot: -0.25 },
+      { cx: 108, cy: 32, rx: 7, ry: 4, rot: -0.3 },
+      { cx: 145, cy: 28, rx: 5, ry: 7, rot: 0.2 },
+    ],
+    waterPolygons: [
+      // Mid-right strategic pond guarding aggressive 2nd shot
+      [
+        { x: 124, y: 54 },
+        { x: 154, y: 52 },
+        { x: 158, y: 74 },
+        { x: 144, y: 86 },
+        { x: 120, y: 78 },
+      ],
+    ],
+    treeSeed: 404,
+    waterDrop: { x: 96, y: 94 },
+  },
+
+  // HOLE 5: Par 4, 375y (343m) — Sharp Dogleg Right around dense pine corner (FADE hole!)
+  {
+    number: 5,
+    label: 'OUT 5',
+    par: 4,
+    distanceMeters: 343,
+    metersPerPx: 2.55,
+    tee: { x: 48, y: 158 },
+    cup: { x: 142, y: 38 },
+    defaultTeeAimDeg: 10,
+    wind: { x: -3.2, y: -1.4 },
+    windRangeMs: [1.6, 4.6],
+    greenSlope: { x: 0.42, y: -0.22 },
+    landPolygons: [
+      [
+        { x: 24, y: 34 },
+        { x: 64, y: 14 },
+        { x: 152, y: 14 },
+        { x: 176, y: 34 },
+        { x: 174, y: 74 },
+        { x: 136, y: 94 },
+        { x: 108, y: 118 },
+        { x: 106, y: 158 },
+        { x: 114, y: 177 },
+        { x: 14, y: 177 },
+        { x: 14, y: 110 },
+        { x: 18, y: 66 },
+      ],
+    ],
+    fairwayPolygons: [
+      [
+        { x: 42, y: 44 },
+        { x: 86, y: 28 },
+        { x: 150, y: 28 },
+        { x: 156, y: 56 },
+        { x: 112, y: 68 },
+        { x: 80, y: 88 },
+        { x: 76, y: 158 },
+        { x: 34, y: 158 },
+        { x: 34, y: 84 },
+      ],
+    ],
+    teeBox: { x: 32, y: 152, w: 32, h: 11 },
+    greenShape: { cx: 142, cy: 39, rx: 16, ry: 10 },
+    bunkerShapes: [
+      { cx: 46, cy: 48, rx: 7, ry: 9, rot: 0.35 },
+      { cx: 104, cy: 76, rx: 9, ry: 5, rot: -0.3 },
+      { cx: 126, cy: 50, rx: 6, ry: 5, rot: -0.4 },
+      { cx: 158, cy: 30, rx: 5, ry: 7, rot: 0.2 },
+    ],
+    waterShapes: [],
+    treeSeed: 505,
+  },
+
+  // HOLE 6: Par 3, 145y (133m) — True 360° Island Green! (BACKSPIN showcase!)
+  {
+    number: 6,
+    label: 'OUT 6',
+    par: 3,
+    distanceMeters: 133,
+    metersPerPx: 1.25,
+    tee: { x: 96, y: 156 },
+    cup: { x: 96, y: 50 },
+    defaultTeeAimDeg: 0,
+    wind: { x: 4.5, y: 2.0 },
+    windRangeMs: [2.4, 5.8],
+    greenSlope: { x: -0.28, y: 0.36 },
+    landPolygons: [
+      [
+        { x: 16, y: 10 },
+        { x: 176, y: 10 },
+        { x: 180, y: 177 },
+        { x: 12, y: 177 },
+      ],
+    ],
+    fairwayPolygons: [
+      // Tee peninsula at bottom
+      [
+        { x: 58, y: 136 },
+        { x: 134, y: 136 },
+        { x: 142, y: 168 },
+        { x: 50, y: 168 },
+      ],
+    ],
+    teeBox: { x: 76, y: 150, w: 40, h: 12 },
+    // Island green sitting right in the middle of the lake!
+    greenShape: { cx: 96, cy: 52, rx: 23, ry: 16 },
+    bunkerShapes: [
+      { cx: 78, cy: 62, rx: 6, ry: 4, rot: 0.4 },
+    ],
+    waterPolygons: [
+      // Huge 360° lake surrounding the island green (green layers on top!)
+      [
+        { x: 24, y: 18 },
+        { x: 168, y: 18 },
+        { x: 172, y: 124 },
+        { x: 140, y: 132 },
+        { x: 52, y: 132 },
+        { x: 20, y: 122 },
+      ],
+    ],
+    treeSeed: 606,
+    waterDrop: { x: 96, y: 142 },
+  },
+
+  // HOLE 7: Par 4, 415y (380m) — Split Fairway ("The Fork": safe left vs. aggressive narrow right!)
+  {
+    number: 7,
+    label: 'OUT 7',
+    par: 4,
+    distanceMeters: 380,
+    metersPerPx: 2.85,
+    tee: { x: 96, y: 158 },
+    cup: { x: 106, y: 24 },
+    defaultTeeAimDeg: -14,
+    wind: { x: -3.5, y: 2.2 },
+    windRangeMs: [1.8, 5.0],
+    greenSlope: { x: 0.46, y: 0.18 },
+    landPolygons: [
+      [
+        { x: 40, y: 10 },
+        { x: 156, y: 10 },
+        { x: 174, y: 50 },
+        { x: 172, y: 120 },
+        { x: 164, y: 177 },
+        { x: 24, y: 177 },
+        { x: 18, y: 118 },
+        { x: 22, y: 48 },
+      ],
+    ],
+    fairwayPolygons: [
+      // Wide safe left fork
+      [
+        { x: 38, y: 54 },
+        { x: 76, y: 46 },
+        { x: 76, y: 124 },
+        { x: 112, y: 158 },
+        { x: 76, y: 158 },
+        { x: 36, y: 118 },
+      ],
+      // Narrow aggressive right shortcut leading straight to pin!
+      [
+        { x: 122, y: 32 },
+        { x: 152, y: 40 },
+        { x: 154, y: 112 },
+        { x: 120, y: 154 },
+        { x: 104, y: 144 },
+        { x: 126, y: 106 },
+        { x: 122, y: 58 },
+      ],
+      // Upper approach collar
+      [
+        { x: 54, y: 20 },
+        { x: 144, y: 20 },
+        { x: 144, y: 48 },
+        { x: 54, y: 48 },
+      ],
+    ],
+    teeBox: { x: 78, y: 152, w: 36, h: 12 },
+    greenShape: { cx: 106, cy: 25, rx: 18, ry: 8 },
+    bunkerShapes: [
+      { cx: 98, cy: 114, rx: 11, ry: 7, rot: 0 },
+      { cx: 84, cy: 32, rx: 7, ry: 4, rot: -0.25 },
+      { cx: 130, cy: 28, rx: 6, ry: 6, rot: 0.2 },
+    ],
+    waterPolygons: [
+      // Central island pond splitting the two fairways!
+      [
+        { x: 84, y: 60 },
+        { x: 112, y: 62 },
+        { x: 116, y: 96 },
+        { x: 82, y: 98 },
+      ],
+    ],
+    treeSeed: 707,
+    waterDrop: { x: 64, y: 118 },
+  },
+
+  // HOLE 8: Par 5, 575y (526m) — Monster Par 5 Bunker Gauntlet!
+  {
+    number: 8,
+    label: 'OUT 8',
+    par: 5,
+    distanceMeters: 526,
+    metersPerPx: 3.78,
+    tee: { x: 96, y: 160 },
+    cup: { x: 92, y: 20 },
+    defaultTeeAimDeg: 0,
+    wind: { x: 3.0, y: 3.2 },
+    windRangeMs: [2.0, 5.2],
+    greenSlope: { x: -0.34, y: -0.36 },
+    landPolygons: [
+      [
+        { x: 46, y: 8 },
+        { x: 146, y: 8 },
+        { x: 158, y: 54 },
+        { x: 156, y: 124 },
+        { x: 168, y: 177 },
+        { x: 24, y: 177 },
+        { x: 36, y: 124 },
+        { x: 34, y: 54 },
+      ],
+    ],
+    fairwayPolygons: [
+      [
+        { x: 68, y: 24 },
+        { x: 124, y: 24 },
+        { x: 128, y: 90 },
+        { x: 122, y: 160 },
+        { x: 70, y: 160 },
+        { x: 64, y: 90 },
+      ],
+    ],
+    teeBox: { x: 80, y: 154, w: 32, h: 11 },
+    greenShape: { cx: 92, cy: 21, rx: 15, ry: 7 },
+    // Staggered bunker gauntlet!
+    bunkerShapes: [
+      { cx: 70, cy: 126, rx: 7, ry: 11, rot: -0.2 },
+      { cx: 124, cy: 104, rx: 8, ry: 12, rot: 0.15 },
+      { cx: 68, cy: 76, rx: 8, ry: 11, rot: -0.15 },
+      { cx: 122, cy: 52, rx: 7, ry: 10, rot: 0.25 },
+      { cx: 74, cy: 28, rx: 6, ry: 5, rot: -0.4 },
+      { cx: 112, cy: 26, rx: 6, ry: 5, rot: 0.4 },
+    ],
+    waterShapes: [],
+    treeSeed: 808,
+  },
+
+  // HOLE 9: Par 4, 430y (393m) — Championship "Cape" Closer wrapping around dramatic bay! (DRAW hole!)
+  {
+    number: 9,
+    label: 'OUT 9',
+    par: 4,
+    distanceMeters: 393,
+    metersPerPx: 2.95,
+    tee: { x: 136, y: 158 },
+    cup: { x: 50, y: 30 },
+    defaultTeeAimDeg: -14,
+    wind: { x: -4.2, y: -2.4 },
+    windRangeMs: [2.5, 5.6],
+    greenSlope: { x: -0.48, y: 0.28 },
+    landPolygons: [
+      [
+        { x: 18, y: 12 },
+        { x: 118, y: 12 },
+        { x: 164, y: 36 },
+        { x: 176, y: 94 },
+        { x: 176, y: 177 },
+        { x: 18, y: 177 },
+      ],
+    ],
+    fairwayPolygons: [
+      [
+        { x: 40, y: 22 },
+        { x: 114, y: 22 },
+        { x: 152, y: 48 },
+        { x: 156, y: 108 },
+        { x: 154, y: 158 },
+        { x: 118, y: 158 },
+        { x: 118, y: 100 },
+        { x: 112, y: 58 },
+        { x: 44, y: 52 },
+      ],
+    ],
+    teeBox: { x: 120, y: 152, w: 32, h: 12 },
+    greenShape: { cx: 52, cy: 31, rx: 18, ry: 9 },
+    bunkerShapes: [
+      { cx: 146, cy: 74, rx: 6, ry: 12, rot: 0.1 },
+      { cx: 74, cy: 22, rx: 8, ry: 4, rot: 0.2 },
+      { cx: 36, cy: 40, rx: 6, ry: 6, rot: -0.3 },
+    ],
+    waterPolygons: [
+      // Huge dramatic coastal bay guarding the entire inside left dogleg!
+      [
+        { x: 20, y: 56 },
+        { x: 96, y: 60 },
+        { x: 108, y: 88 },
+        { x: 106, y: 144 },
+        { x: 88, y: 172 },
+        { x: 20, y: 172 },
+      ],
+    ],
+    treeSeed: 909,
+    waterDrop: { x: 128, y: 116 },
   },
 ];
 
@@ -512,12 +889,12 @@ export function getRasterizedHole(holeNumber: number): RasterizedHole {
     }
   }
 
-  // Pass 2: Wooded rough fill (denser at bottom apron)
+  // Pass 2: Wooded rough fill
   for (let y = 6; y < MAP_H - 4; y += 6) {
     for (let x = 6; x < MAP_W - 6; x += 6) {
       const jx = x + Math.floor((rng() - 0.5) * 4);
       const jy = y + Math.floor((rng() - 0.5) * 4);
-      const density = jy > 130 ? 0.9 : 0.68;
+      const density = jy > 130 ? 0.88 : 0.65;
       if (rng() < density && canPlaceTree(jx, jy, 5)) {
         addTree(jx, jy);
       }
