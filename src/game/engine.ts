@@ -764,7 +764,7 @@ export class GolfEngine {
       } else {
         this.golferFrame = 4; // Impact!
       }
-      this.skyBallProgress = Math.min(1, this.postImpactTimer / 1.35);
+      this.skyBallProgress = this.postImpactTimer / 1.25;
     }
 
     // Swing meter oscillation & backswing frames (0 -> 1 Takeaway -> 2 Backswing -> 3 Top Coil)

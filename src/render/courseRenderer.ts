@@ -558,14 +558,30 @@ function renderGolferScene(fb: PixelBuffer, state: RenderState): void {
     }
   }
 
-  // Launched white golf ball soaring up into the blue sky during Frame 6 Admire-the-Shot!
-  if (state.ball.inFlight && !state.isPuttingView && state.skyBallProgress > 0) {
-    const t = Math.min(1, state.skyBallProgress);
-    const sx = Math.round(98 + t * 52);
-    // Crisp parabolic sky arc up into the upper-right sky (just like refs/swing-sequence-7frame.png!)
-    const sy = Math.round(344 - Math.sin(t * Math.PI * 0.72) * 124);
-    const size = t > 0.65 ? 2 : 3;
-    fb.fillRect(sx, Math.max(SCENE_Y + 6, sy), size, size, 'WHITE');
+  // Launched white golf ball soaring up and away into the blue sky (exits cleanly — never freezes!)
+  if (
+    state.ball.inFlight &&
+    !state.isPuttingView &&
+    state.skyBallProgress > 0 &&
+    state.skyBallProgress < 1
+  ) {
+    const t = state.skyBallProgress;
+    // Slight loft & lateral curve flavor so woods, wedges, draws, and fades each feel alive!
+    const loftBoost = Math.max(0.85, Math.min(1.22, 0.88 + (state.club.loftDeg / 56) * 0.32));
+    const curveShift = Math.max(-18, Math.min(18, state.ball.spin * 10)) * t * t;
+    const sx = Math.round(100 + t * 58 + curveShift);
+    const sy = Math.round(344 - (t * 148 + Math.sin(t * Math.PI) * 34) * loftBoost);
+    if (sy >= SCENE_Y + 2 && sx >= 2 && sx < NES_WIDTH - 2) {
+      const size = t < 0.42 ? 3 : t < 0.78 ? 2 : 1;
+      if (state.lastStrikeGrade === 'perfect' && t > 0.08 && t < 0.85) {
+        const tx = Math.round(100 + (t - 0.07) * 58 + curveShift * 0.85);
+        const ty = Math.round(
+          344 - ((t - 0.07) * 148 + Math.sin((t - 0.07) * Math.PI) * 34) * loftBoost,
+        );
+        if (ty >= SCENE_Y + 2) fb.setPixel(tx, ty, 'GOLD');
+      }
+      fb.fillRect(sx, sy, size, size, 'WHITE');
+    }
   }
 
   // Celebratory 8-bit pixel confetti twinkling in the sunny sky when holed!
