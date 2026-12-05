@@ -47,7 +47,9 @@ function syncDeckUi(state: PublicGolfState): void {
   }
 
   const club = getClubById(state.clubId);
-  const clubYards = metersToYards(club.maxTotalMeters);
+  const clubYards = metersToYards(
+    state.isPuttingView && club.isPutter ? state.puttMaxMeters : club.maxTotalMeters,
+  );
   const clubText =
     state.mode === 'scorecard'
       ? 'REPLAY'

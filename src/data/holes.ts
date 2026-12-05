@@ -166,7 +166,7 @@ export const HOLE_DEFS: readonly HoleDef[] = [
     defaultTeeAimDeg: 0,
     wind: { x: 2.8, y: 0.6 },
     windRangeMs: [1.0, 3.6],
-    greenSlope: { x: 0.34, y: 0.16 },
+    greenSlope: { x: 0.26, y: 0.12 },
     landPolygons: [
       [
         { x: 52, y: 14 },

@@ -27,6 +27,7 @@ import { ColorKey } from '../render/palette';
 import { NES_WIDTH, PixelBuffer } from '../render/pixelBuffer';
 import {
   BallState,
+  computePutterMaxMeters,
   createInitialBall,
   defaultWindModifier,
   FIXED_DT,
@@ -51,6 +52,7 @@ export interface PublicGolfState {
   wind: Vec2;
   lie: string;
   isPuttingView: boolean;
+  puttMaxMeters: number;
   isHoled: boolean;
   inFlight: boolean;
   meterPhase: MeterPhase;
@@ -79,6 +81,7 @@ export class GolfEngine {
   wind: Vec2 = { ...this.hole.def.wind };
   ball: BallState = createInitialBall(this.hole);
   clubId: ClubId = '1W';
+  puttMaxMeters = 20;
   aimDeg = 0;
   selectedSpin: SpinType = 'none';
 
@@ -240,6 +243,9 @@ export class GolfEngine {
       this.ball.lie = 'green';
       this.stroke = 2;
       this.clubId = 'PT';
+      this.puttMaxMeters = computePutterMaxMeters(
+        distanceMeters(this.hole, this.ball, this.hole.def.cup),
+      );
       this.aimTowardsCup();
     } else if (stateParam === 'holed') {
       this.wind = { ...this.hole.def.wind };
@@ -529,7 +535,7 @@ export class GolfEngine {
       // TAP 1: Start smooth, readable backswing (~1.05s from tick 20 to 100% peak at tick 3)
       this.meterPhase = 'power';
       this.meterPos = METER_PERFECT_TICK;
-      this.meterVel = this.isPuttingView ? -15 : -17;
+      this.meterVel = this.isPuttingView ? (this.puttMaxMeters <= 6 ? -13 : -16) : -17;
       this.lockedPowerTick = null;
       this.lockedAccTick = null;
       this.overSwung = false;
@@ -549,7 +555,11 @@ export class GolfEngine {
       this.lockedPowerTick = pTick;
 
       if (this.isPuttingView) {
-        const puttPower = Math.max(0.08, (METER_PERFECT_TICK - pTick) / (METER_PERFECT_TICK - 1));
+        // Continuous sub-tick putting touch so short & uphill/downhill pace feels silky!
+        const puttPower = Math.max(
+          0.04,
+          Math.min(1.06, (METER_PERFECT_TICK - this.meterPos) / (METER_PERFECT_TICK - 1)),
+        );
         this.executeShot(puttPower, 0, 'nice');
       } else {
         const isOver = pTick <= METER_OVERSWING_MAX_TICK;
@@ -665,6 +675,7 @@ export class GolfEngine {
       this.modifiers,
       grade,
       activeSpin,
+      club.isPutter ? this.puttMaxMeters : undefined,
     );
     this.audio.playSwingHit(Boolean(club.isPutter), wasBunker);
 
@@ -914,6 +925,9 @@ export class GolfEngine {
     this.skyBallProgress = 0;
     const rem = distanceMeters(this.hole, this.ball, this.hole.def.cup);
     this.clubId = recommendClub(rem, this.ball.lie);
+    if (this.ball.lie === 'green') {
+      this.puttMaxMeters = computePutterMaxMeters(rem);
+    }
     this.aimTowardsCup();
     this.emitUi();
   }
@@ -945,6 +959,7 @@ export class GolfEngine {
       golferFrame: this.golferFrame,
       skyBallProgress: this.skyBallProgress,
       isPuttingView: this.isPuttingView,
+      puttMaxMeters: this.puttMaxMeters,
       isHoled: this.pendingNextHole,
       bannerText: this.bannerText,
       bannerSubtext: this.bannerSubtext,
@@ -970,6 +985,7 @@ export class GolfEngine {
       wind: { ...this.wind },
       lie: this.ball.lie,
       isPuttingView: this.isPuttingView,
+      puttMaxMeters: this.puttMaxMeters,
       isHoled: this.pendingNextHole,
       inFlight: this.ball.inFlight,
       meterPhase: this.meterPhase,

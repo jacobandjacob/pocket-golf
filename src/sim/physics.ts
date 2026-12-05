@@ -3,6 +3,10 @@ import { RasterizedHole, sampleTerrain, TerrainType, Vec2 } from '../data/holes'
 
 export const FIXED_DT = 1 / 60;
 const GRAVITY = 19.6; // Snappy arcade NES flight feel (m/s^2)
+/** Snappy Hot Shots green roll friction (m/s^2) — crisp ~1.5-2.2s putts instead of a 4.5s crawl */
+export const GREEN_FRICTION = 3.4;
+/** Scales hole greenSlope vectors proportionally with GREEN_FRICTION for true readable break */
+export const GREEN_SLOPE_SCALE = 3.8;
 
 export type StrikeGrade = 'perfect' | 'nice' | 'fast' | 'slow' | 'shank';
 export type SpinType = 'none' | 'back' | 'top' | 'draw' | 'fade';
@@ -93,8 +97,16 @@ export const defaultWindModifier: ShotModifier = {
   },
 };
 
+/** Hot Shots auto-scaled putter max distance (5y / 13y / 24y / 38y) so every putt — even 1-foot tap-ins — sits comfortably on the bar */
+export function computePutterMaxMeters(distanceMeters: number): number {
+  if (distanceMeters <= 3.8) return 5; // PT 5y (delicate tap-in scale!)
+  if (distanceMeters <= 9.5) return 12; // PT 13y (short birdie putts)
+  if (distanceMeters <= 18.5) return 22; // PT 24y (mid birdie putts)
+  return 35; // PT 38y (long lag putts)
+}
+
 /** Exact inverse of putting power curve so the Flag Pin on the putting bar matches flat distance 1:1 */
-export function computeFlatPuttPower(distanceMeters: number, maxPuttMeters = 28): number {
+export function computeFlatPuttPower(distanceMeters: number, maxPuttMeters = 20): number {
   const ratio = Math.max(0.02, Math.min(1.0, distanceMeters / maxPuttMeters));
   return Math.pow(ratio, 1 / 1.35);
 }
@@ -130,8 +142,9 @@ export function launchBall(
   modifiers: readonly ShotModifier[] = [defaultWindModifier],
   strikeGrade: StrikeGrade = 'nice',
   shotSpin: SpinType = 'none',
+  puttMaxMeters?: number,
 ): void {
-  const clampedPower = Math.max(0.08, Math.min(1.06, power));
+  const clampedPower = Math.max(0.04, Math.min(1.06, power));
   const clampedAcc = Math.max(-1.0, Math.min(1.0, accuracy));
   const activeSpin: SpinType = club.isPutter ? 'none' : shotSpin;
   const isSuper = !club.isPutter && strikeGrade === 'perfect' && activeSpin !== 'none';
@@ -202,8 +215,9 @@ export function launchBall(
   }
 
   if (club.isPutter) {
-    const targetDist = club.maxTotalMeters * Math.pow(effectivePower, 1.35);
-    const speed = Math.sqrt(2 * 0.95 * Math.max(0.35, targetDist));
+    const maxPuttM = puttMaxMeters ?? club.maxTotalMeters;
+    const targetDist = maxPuttM * Math.pow(effectivePower, 1.35);
+    const speed = Math.sqrt(2 * GREEN_FRICTION * Math.max(0.2, targetDist));
     vx = dirX * speed;
     vy = dirY * speed;
     vz = 0;
@@ -420,10 +434,25 @@ export function stepBallPhysics(
       az: 0,
     };
 
-    // Green slope gravity
+    // Green slope gravity (real break + dying-ball late curl + uphill/downhill speed!)
     if (terrain === 'green') {
-      ctx.ax += hole.def.greenSlope.x;
-      ctx.ay += hole.def.greenSlope.y;
+      const sx = hole.def.greenSlope.x * GREEN_SLOPE_SCALE;
+      const sy = hole.def.greenSlope.y * GREEN_SLOPE_SCALE;
+      const curSpeed = Math.hypot(ball.vx, ball.vy);
+      if (curSpeed > 0.15) {
+        const ux = ball.vx / curSpeed;
+        const uy = ball.vy / curSpeed;
+        const par = sx * ux + sy * uy;
+        const px = sx - par * ux;
+        const py = sy - par * uy;
+        // Firm putts cut slightly straighter; dying putts curl harder into/away from the cup!
+        const crossMult = curSpeed >= 5.5 ? 0.85 : 0.85 + 0.6 * (1 - curSpeed / 5.5);
+        ctx.ax += par * ux + px * crossMult;
+        ctx.ay += par * uy + py * crossMult;
+      } else {
+        ctx.ax += sx;
+        ctx.ay += sy;
+      }
     }
 
     for (const mod of modifiers) {
@@ -436,7 +465,7 @@ export function stepBallPhysics(
     // Terrain rolling friction
     const friction =
       terrain === 'green'
-        ? 0.95
+        ? GREEN_FRICTION
         : terrain === 'fairway' || terrain === 'tee'
           ? 3.1
           : terrain === 'rough'
@@ -445,8 +474,11 @@ export function stepBallPhysics(
 
     const speed = Math.hypot(ball.vx, ball.vy);
     const decel = friction * dt;
-    const isStopping =
-      speed <= decel && (terrain !== 'green' || Math.hypot(ctx.ax, ctx.ay) < friction);
+    const baseSlopeMag =
+      terrain === 'green'
+        ? Math.hypot(hole.def.greenSlope.x, hole.def.greenSlope.y) * GREEN_SLOPE_SCALE
+        : 0;
+    const isStopping = speed <= decel && (terrain !== 'green' || baseSlopeMag < friction);
 
     if (!isStopping && speed > 0.001) {
       const nextSpeed = Math.max(0, speed - decel);
@@ -457,14 +489,25 @@ export function stepBallPhysics(
       ball.y += (ball.vy * dt) / mpp;
     }
 
-    // Pixel-truth cup capture & Hot Shots LIP-OUT check! Runs BEFORE stopping check so a
-    // stopped ball inside the visible cup rim ALWAYS drops cleanly, while a screaming putt lips out!
-    const distToCupPx = Math.hypot(ball.x - hole.def.cup.x, ball.y - hole.def.cup.y);
+    // True-scale visual cup capture & Hot Shots LIP-OUT check!
+    // Uses perpendicular impact offset (how centered the putt's line is through the cup):
+    // - Dead center (offset <= 0.32 map px): drops at good-to-firm pace (<= 5.4 m/s, or <= 6.5 m/s on <3.5m tap-ins!)
+    // - Side-door rim (0.32..0.58 map px): drops at dying pace (<= 3.3 m/s), LIPS OUT when hit too hot!
+    const rx = ball.x - hole.def.cup.x;
+    const ry = ball.y - hole.def.cup.y;
+    const distToCupPx = Math.hypot(rx, ry);
     const currentSpeed = isStopping ? 0 : Math.hypot(ball.vx, ball.vy);
-    const capturePx = terrain === 'green' ? 1.05 : 0.85;
-    if (distToCupPx <= capturePx) {
-      const deadCenter = distToCupPx <= 0.55;
-      const maxDropSpeed = deadCenter ? 4.6 : 3.5;
+    const capturePx = terrain === 'green' ? 0.58 : 0.65;
+    if (!ball.lippedOutThisShot && distToCupPx <= capturePx) {
+      const impactOffsetPx =
+        currentSpeed > 0.05 ? Math.abs(rx * ball.vy - ry * ball.vx) / currentSpeed : distToCupPx;
+      const startDistM = Math.hypot(
+        ball.lastSafePos.x - hole.def.cup.x,
+        ball.lastSafePos.y - hole.def.cup.y,
+      ) * mpp;
+      const isTapIn = startDistM <= 3.5;
+      const deadCenter = impactOffsetPx <= (isTapIn ? 0.38 : 0.32);
+      const maxDropSpeed = deadCenter ? (isTapIn ? 6.5 : 5.4) : 3.3;
       if (currentSpeed <= maxDropSpeed) {
         ball.x = hole.def.cup.x;
         ball.y = hole.def.cup.y;
@@ -475,14 +518,15 @@ export function stepBallPhysics(
         ball.lie = 'green';
         events.push({ type: 'holed' });
         return events;
-      } else if (!ball.lippedOutThisShot && currentSpeed <= 7.8) {
+      } else if (currentSpeed <= 12.5) {
         // Dramatic Hot Shots LIP-OUT! Ball catches the rim too hot, kicks sideways, and rolls past!
         ball.lippedOutThisShot = true;
-        const kickAngle = (ball.x >= hole.def.cup.x ? 0.48 : -0.48);
+        const sideSign = rx * ball.vy - ry * ball.vx >= 0 ? 1 : -1;
+        const kickAngle = sideSign * 0.52;
         const cos = Math.cos(kickAngle);
         const sin = Math.sin(kickAngle);
-        const nvx = (ball.vx * cos - ball.vy * sin) * 0.54;
-        const nvy = (ball.vx * sin + ball.vy * cos) * 0.54;
+        const nvx = (ball.vx * cos - ball.vy * sin) * 0.58;
+        const nvy = (ball.vx * sin + ball.vy * cos) * 0.58;
         ball.vx = nvx;
         ball.vy = nvy;
         events.push({ type: 'lip_out' });

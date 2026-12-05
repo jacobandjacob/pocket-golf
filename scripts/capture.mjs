@@ -344,24 +344,68 @@ async function run() {
       };
     });
 
-    // Deterministic physics test 3: Putt on green drops cleanly into cup!
+    // Deterministic physics test 3: Hot Shots Putting Overhaul (snappy speed, real break, lip-out, auto-scale!)
     await page.goto(`${baseUrl}/?hole=1&state=green`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(60);
     const puttDrop = await page.evaluate(() => {
       const before = window.__golf.getState();
-      window.__golf.setAim(before.aimDeg - 3);
-      window.__golf.swing(0.50, 0);
+      // Uphill right-breaking 10m putt on Hole 1 -> play slight left aim & firmer than flat flag!
+      window.__golf.setAim(before.aimDeg - 5);
+      window.__golf.swing(0.72, 0);
       let s = window.__golf.getState();
+      let frames = 0;
       for (let i = 0; i < 360 && s.inFlight; i++) {
         s = window.__golf.step(1);
+        frames++;
       }
       return {
         beforeDist: before.distanceToCupMeters,
+        puttMaxMeters: before.puttMaxMeters,
+        rollSeconds: Number((frames / 60).toFixed(2)),
         afterDist: s.distanceToCupMeters,
         bannerText: s.bannerText,
         holed: s.bannerText !== null && !s.inFlight && s.distanceToCupMeters < 0.2,
       };
     });
+
+    // Verify slope break + lip-out on Hole 2's downhill-left slope-5 green!
+    await page.goto(`${baseUrl}/?hole=2&state=green`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(40);
+    const straightMiss = await page.evaluate(() => {
+      window.__golf.swing(0.60, 0); // Aimed dead straight -> must miss low on slope-5!
+      let s = window.__golf.getState();
+      for (let i = 0; i < 400 && s.inFlight; i++) s = window.__golf.step(1);
+      return { holed: s.isHoled, endDist: s.distanceToCupMeters };
+    });
+
+    await page.goto(`${baseUrl}/?hole=2&state=green`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(40);
+    const readBreakSink = await page.evaluate(() => {
+      const b = window.__golf.getState();
+      window.__golf.setAim(b.aimDeg + 14); // Play the right-to-left break!
+      window.__golf.swing(0.56, 0);
+      let s = window.__golf.getState();
+      for (let i = 0; i < 400 && s.inFlight; i++) s = window.__golf.step(1);
+      return { holed: s.isHoled, endDist: s.distanceToCupMeters };
+    });
+
+    await page.goto(`${baseUrl}/?hole=2&state=green`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(40);
+    const tooHotMiss = await page.evaluate(() => {
+      const b = window.__golf.getState();
+      window.__golf.setAim(b.aimDeg + 12);
+      window.__golf.swing(0.85, 0); // Way too hot -> lips out / blows past!
+      let s = window.__golf.getState();
+      for (let i = 0; i < 400 && s.inFlight; i++) s = window.__golf.step(1);
+      return { holed: s.isHoled, endDist: s.distanceToCupMeters };
+    });
+
+    const puttingAssertions = {
+      snappyRollUnder2_5s: puttDrop.rollSeconds < 2.5,
+      straightAimMissesBreakingPutt: !straightMiss.holed && straightMiss.endDist > 2.5,
+      readingBreakSinksPutt: readBreakSink.holed,
+      overHitLipsOutOrBlowsPast: !tooHotMiss.holed && tooHotMiss.endDist > 1.5,
+    };
 
     // Frame step benchmark
     const perfMs = await page.evaluate(() => {
@@ -389,6 +433,7 @@ async function run() {
         hole1Drive,
         hole2Water,
         puttDrop,
+        puttingAssertions,
       },
       perf: {
         frames120TotalMs: perfMs,
@@ -430,6 +475,7 @@ async function run() {
           hole1Drive,
           hole2Water,
           puttDrop,
+          puttingAssertions,
           avgFrameMs: metrics.perf.avgFrameMs,
         },
         null,

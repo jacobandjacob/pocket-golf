@@ -9,7 +9,14 @@ import {
   RasterizedHole,
   Vec2,
 } from '../data/holes';
-import { BallState, computeFlatPuttPower, SpinType, StrikeGrade } from '../sim/physics';
+import {
+  BallState,
+  computeFlatPuttPower,
+  GREEN_FRICTION,
+  GREEN_SLOPE_SCALE,
+  SpinType,
+  StrikeGrade,
+} from '../sim/physics';
 import {
   ALL_FONT_SAMPLE_ROWS,
   drawSmallText,
@@ -64,6 +71,7 @@ export interface RenderState {
   /** 0..1 visual arc progress of the launched ball soaring into the sunny bottom-half sky */
   skyBallProgress: number;
   isPuttingView: boolean;
+  puttMaxMeters: number;
   isHoled: boolean;
   bannerText: string | null;
   bannerSubtext: string | null;
@@ -369,14 +377,15 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
     6,
   );
 
-  // Animated Hot Shots flowing slope indicators across the zoomed green (speed = steepness!)
+  // Animated Hot Shots flowing slope indicators across the zoomed green (speed & color = steepness!)
   const { greenSlope } = state.hole.def;
   const slopeMag = Math.hypot(greenSlope.x, greenSlope.y);
   const slopeGlyph = windArrowGlyph(greenSlope.x, greenSlope.y, 0.04);
   if (!state.isHoled) {
-    const flowPhase = (state.frameCount * Math.max(0.12, slopeMag * 0.55)) % 14;
+    const flowPhase = (state.frameCount * Math.max(0.14, slopeMag * 0.72)) % 14;
     const ux = slopeMag > 0.01 ? greenSlope.x / slopeMag : 0;
     const uy = slopeMag > 0.01 ? greenSlope.y / slopeMag : 0;
+    const beadCol: ColorKey = slopeMag >= 0.48 ? 'CAP_RED' : slopeMag >= 0.36 ? 'GOLD' : 'FAIRWAY';
 
     for (let gy = gcy - 44; gy <= gcy + 44; gy += 22) {
       for (let gx = gcx - 52; gx <= gcx + 52; gx += 26) {
@@ -391,9 +400,9 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
           const fdx = (fx - gcx) / (rx - 4);
           const fdy = (fy - gcy) / (ry - 6);
           if (fdx * fdx + fdy * fdy <= 0.92) {
-            fb.fillRect(fx, fy, 2, 2, slopeMag > 0.42 ? 'GOLD' : 'FAIRWAY');
+            fb.fillRect(fx, fy, 2, 2, beadCol);
             // Tiny trailing tail pixel so direction reads instantly even in a still screenshot!
-            fb.setPixel(Math.round(fx - ux * 2), Math.round(fy - uy * 2), 'FAIRWAY');
+            fb.setPixel(Math.round(fx - ux * 2), Math.round(fy - uy * 2), 'GOLD');
           }
         }
       }
@@ -410,10 +419,14 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
   const ballX = Math.max(vx + 8, Math.min(vx + vw - 8, toZoomX(state.ball.x)));
   const ballY = Math.max(vy + 18, Math.min(vy + vh - 14, toZoomY(state.ball.y)));
 
-  // Cup hole (r=3 zoomed px @ 3.6x = 0.83 map px — strictly smaller than 1.2px capture radius so
-  // any ball that visually enters or touches the black cup is GUARANTEED to drop in!)
-  fb.fillCircle(cupX, cupY, 3, 'VOID');
-  fb.setPixel(cupX - 1, cupY - 1, 'DEEP_GREEN');
+  // True-scale pixel cup (~2 zoomed px @ 3.6x = 0.55 map px — exact 1:1 with 0.55px hitbox!)
+  fb.fillRect(cupX - 2, cupY - 1, 5, 3, 'DEEP_GREEN');
+  fb.fillRect(cupX - 1, cupY - 2, 3, 5, 'DEEP_GREEN');
+  fb.fillRect(cupX - 1, cupY - 1, 3, 3, 'VOID');
+  fb.setPixel(cupX, cupY - 2, 'VOID');
+  fb.setPixel(cupX, cupY + 2, 'VOID');
+  fb.setPixel(cupX - 2, cupY, 'VOID');
+  fb.setPixel(cupX + 2, cupY, 'VOID');
 
   if (state.isHoled) {
     // Ball sunk cleanly inside cup! Golden celebratory starburst + crisp white ball peek inside rim!
@@ -422,7 +435,7 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
   } else {
     if (!state.ball.inFlight) {
       const rad = (state.aimDeg * Math.PI) / 180;
-      const len = 36;
+      const len = 42;
       const tx = Math.max(vx + 4, Math.min(vx + vw - 4, Math.round(ballX + Math.sin(rad) * len)));
       const ty = Math.max(vy + 16, Math.min(vy + vh - 14, Math.round(ballY - Math.cos(rad) * len)));
       fb.drawLine(ballX, ballY, tx, ty, 'WHITE', true);
@@ -435,24 +448,35 @@ function renderPuttingGreenZoom(fb: PixelBuffer, state: RenderState): void {
     fb.setPixel(ballX + 1, ballY + 1, 'NAVY');
   }
 
-  // Slope + Uphill/Downhill elevation legend footer (Hot Shots green read!)
+  // Hot Shots Slope + Plays-Like Uphill/Downhill yardage legend footer!
   if (!state.isHoled) {
     const slopeStrength = Math.max(1, Math.round(slopeMag * 10));
-    // Compute elevation component along ball -> cup vector:
-    // If greenSlope opposes ball->cup (dot < 0), ball is rolling UPHILL!
-    const toCupX = state.hole.def.cup.x - state.ball.x;
-    const toCupY = state.hole.def.cup.y - state.ball.y;
+    const refPos = state.ball.inFlight ? state.ball.lastSafePos : state.ball;
+    const toCupX = state.hole.def.cup.x - refPos.x;
+    const toCupY = state.hole.def.cup.y - refPos.y;
     const toCupLen = Math.hypot(toCupX, toCupY);
+    const distM = distanceMeters(state.hole, refPos, state.hole.def.cup);
     let elevTag = 'FLAT';
+    let elevCol: ColorKey = 'GOLD';
     if (toCupLen > 0.2) {
-      const dot = (greenSlope.x * toCupX + greenSlope.y * toCupY) / toCupLen;
-      if (dot < -0.10) elevTag = 'UP';
-      else if (dot > 0.10) elevTag = 'DN';
+      // Positive dot means slope pushes ball TOWARD cup -> DOWNHILL (plays shorter!)
+      const slopeAccelDot =
+        ((greenSlope.x * toCupX + greenSlope.y * toCupY) / toCupLen) * GREEN_SLOPE_SCALE;
+      const deltaYards = Math.round(distM * (-slopeAccelDot / GREEN_FRICTION) * 1.09361);
+      if (deltaYards >= 1) {
+        elevTag = `UP +${deltaYards}y`;
+        elevCol = 'SKY_BLUE';
+      } else if (deltaYards <= -1) {
+        elevTag = `DN ${deltaYards}y`;
+        elevCol = 'GOLD';
+      } else {
+        elevCol = 'WHITE';
+      }
     }
     const footerStr = `SLOPE ${slopeGlyph}${slopeStrength} · ${elevTag}`;
-    const fw = Math.min(vw - 8, footerStr.length * 6 + 10);
+    const fw = Math.min(vw - 6, footerStr.length * 6 + 10);
     fb.fillRect(gcx - Math.floor(fw / 2), vy + vh - 13, fw, 11, 'NAVY');
-    drawSmallTextCentered(fb, footerStr, gcx, vy + vh - 11, 'GOLD', 6);
+    drawSmallTextCentered(fb, footerStr, gcx, vy + vh - 11, elevCol, 6);
   }
 }
 
@@ -798,8 +822,7 @@ function renderWideMeterBar(fb: PixelBuffer, state: RenderState): void {
     // Anchor to the shot's starting lie while the putt rolls so the flag stays rock-solid mid-putt.
     const flagOrigin = state.ball.inFlight ? state.ball.lastSafePos : state.ball;
     const distM = distanceMeters(state.hole, flagOrigin, state.hole.def.cup);
-    const puttMaxM = state.club.isPutter ? state.club.maxTotalMeters : 28;
-    const flatPower = computeFlatPuttPower(distM, puttMaxM);
+    const flatPower = computeFlatPuttPower(distM, state.puttMaxMeters);
     const flagTick = Math.max(
       1,
       Math.min(METER_PERFECT_TICK - 1, Math.round(METER_PERFECT_TICK - flatPower * (METER_PERFECT_TICK - 1))),
